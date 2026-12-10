@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Iterator
 
 from sqlalchemy import create_engine, text
@@ -11,6 +12,7 @@ from sqlalchemy.engine import Engine
 from fo_scanner.config import Settings, get_settings
 
 _engine: Engine | None = None
+SQL_DIR = Path(__file__).resolve().parents[2] / "sql"
 
 
 def get_engine(settings: Settings | None = None) -> Engine:
@@ -22,6 +24,7 @@ def get_engine(settings: Settings | None = None) -> Engine:
             pool_pre_ping=True,
             pool_size=2,
             max_overflow=0,
+            connect_args={"connect_timeout": 10},
         )
     return _engine
 
@@ -40,24 +43,67 @@ def connect(settings: Settings | None = None) -> Iterator:
         yield conn
 
 
+def _run_sql_file(conn, path: Path, schema: str) -> None:
+    """Execute statements from a migration file.
+
+    Full-line `--` comments are removed *before* splitting on `;` so a semicolon
+    inside a comment cannot create a bogus statement fragment.
+    """
+    ddl = path.read_text(encoding="utf-8-sig").replace("{{SCHEMA}}", schema)
+    without_line_comments = "\n".join(
+        line for line in ddl.splitlines() if not line.strip().startswith("--")
+    )
+    for stmt in without_line_comments.split(";"):
+        cleaned = stmt.strip()
+        if cleaned:
+            conn.execute(text(cleaned))
+
+
 def ensure_schema(settings: Settings | None = None) -> None:
+    """Apply new sql/*.sql files once. Skips already-recorded migrations (avoids index lock storms)."""
     settings = settings or get_settings()
     schema = settings.db_schema
-    sql_path = (
-        __import__("pathlib").Path(__file__).resolve().parents[2]
-        / "sql"
-        / "001_init.sql"
-    )
-    ddl = sql_path.read_text(encoding="utf-8").replace("{{SCHEMA}}", schema)
-    statements = [s.strip() for s in ddl.split(";") if s.strip() and not s.strip().startswith("--")]
+    migrations = sorted(SQL_DIR.glob("*.sql"))
     with connect(settings) as conn:
-        for stmt in statements:
-            # Keep leading comment blocks out of empty chunks
-            cleaned = "\n".join(
-                line for line in stmt.splitlines() if not line.strip().startswith("--")
-            ).strip()
-            if cleaned:
-                conn.execute(text(cleaned))
+        conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {schema}"))
+        conn.execute(
+            text(
+                f"""
+                CREATE TABLE IF NOT EXISTS {schema}.schema_migrations (
+                    filename   TEXT PRIMARY KEY,
+                    applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                )
+                """
+            )
+        )
+        applied = {
+            row[0]
+            for row in conn.execute(
+                text(f"SELECT filename FROM {schema}.schema_migrations")
+            )
+        }
+        # Bootstrap: if core tables already exist but history is empty, mark 001 applied.
+        if "001_init.sql" not in applied:
+            exists = conn.execute(
+                text("SELECT to_regclass(:q)"),
+                {"q": f"{schema}.chain_snapshots"},
+            ).scalar()
+            if exists:
+                conn.execute(
+                    text(
+                        f"INSERT INTO {schema}.schema_migrations(filename) VALUES (:f)"
+                    ),
+                    {"f": "001_init.sql"},
+                )
+                applied.add("001_init.sql")
+        for path in migrations:
+            if path.name in applied:
+                continue
+            _run_sql_file(conn, path, schema)
+            conn.execute(
+                text(f"INSERT INTO {schema}.schema_migrations(filename) VALUES (:f)"),
+                {"f": path.name},
+            )
 
 
 def ping(settings: Settings | None = None) -> str:

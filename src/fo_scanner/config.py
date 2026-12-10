@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import URL
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -39,11 +40,15 @@ class Settings(BaseSettings):
     # If false, recorder only runs during Mon–Fri 09:15–15:45 IST.
     recorder_respect_market_hours: bool = True
 
-    def sqlalchemy_url(self) -> str:
-        password = self.db_password.get_secret_value()
-        return (
-            f"postgresql+psycopg2://{self.db_user}:{password}"
-            f"@{self.db_host}:{self.db_port}/{self.db_name}"
+    def sqlalchemy_url(self) -> URL:
+        """Build a URL object so passwords with @/:/@ do not break parsing."""
+        return URL.create(
+            "postgresql+psycopg2",
+            username=self.db_user,
+            password=self.db_password.get_secret_value(),
+            host=self.db_host,
+            port=self.db_port,
+            database=self.db_name,
         )
 
     def safe_summary(self) -> dict[str, str | int | bool]:

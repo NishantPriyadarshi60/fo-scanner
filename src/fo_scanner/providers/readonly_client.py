@@ -15,7 +15,7 @@ ALLOWED_DHAN_METHODS: Final[frozenset[str]] = frozenset(
         "historical_daily_data",
         "intraday_minute_data",
         "intraday_minute_data_grouped",
-        "expire_options_data",  # if present on SDK; still read-only data
+        "expired_options_data",  # DhanHQ history; allowlist must match SDK name
     }
 )
 

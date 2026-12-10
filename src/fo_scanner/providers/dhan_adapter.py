@@ -39,7 +39,11 @@ class ChainLeg:
     ask_qty: int | None
     volume: int | None
     oi: int | None
+    # Dhan sends previous_oi, not oi_change — we derive oi_change = oi - previous_oi.
+    previous_oi: int | None
     oi_change: int | None
+    previous_close_price: float | None
+    average_price: float | None
     iv: float | None
     delta: float | None
     gamma: float | None
@@ -98,6 +102,16 @@ def _parse_leg(strike: float, option_type: str, node: dict[str, Any] | None) -> 
     if not node:
         return None
     greeks = node.get("greeks") or {}
+    oi = _int(node.get("oi"))
+    previous_oi = _int(node.get("previous_oi"))
+    # Dhan option-chain docs expose previous_oi, not oi_change.
+    explicit_change = _int(node.get("oi_change"))
+    if explicit_change is not None:
+        oi_change = explicit_change
+    elif oi is not None and previous_oi is not None:
+        oi_change = oi - previous_oi
+    else:
+        oi_change = None
     return ChainLeg(
         strike=strike,
         option_type=option_type,
@@ -108,8 +122,11 @@ def _parse_leg(strike: float, option_type: str, node: dict[str, Any] | None) -> 
         bid_qty=_int(node.get("top_bid_quantity")),
         ask_qty=_int(node.get("top_ask_quantity")),
         volume=_int(node.get("volume")),
-        oi=_int(node.get("oi")),
-        oi_change=_int(node.get("oi_change")),
+        oi=oi,
+        previous_oi=previous_oi,
+        oi_change=oi_change,
+        previous_close_price=_num(node.get("previous_close_price")),
+        average_price=_num(node.get("average_price")),
         iv=_num(node.get("implied_volatility")),
         delta=_num(greeks.get("delta")),
         gamma=_num(greeks.get("gamma")),

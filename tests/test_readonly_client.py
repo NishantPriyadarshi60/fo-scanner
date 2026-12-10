@@ -14,6 +14,19 @@ def test_allows_option_chain():
     assert client.option_chain(under_security_id=13) == {"ok": True}
 
 
+def test_allows_expired_options_data():
+    inner = SimpleNamespace(expired_options_data=lambda **kw: {"ok": True})
+    client = ReadOnlyDhanClient(inner)
+    assert client.expired_options_data(exchange_segment="NSE_FNO") == {"ok": True}
+
+
+def test_blocks_typo_expire_options_data():
+    inner = SimpleNamespace(expire_options_data=lambda **kw: {"bad": True})
+    client = ReadOnlyDhanClient(inner)
+    with pytest.raises(ReadOnlyBrokerError, match="expire_options_data"):
+        client.expire_options_data()
+
+
 def test_blocks_place_order():
     inner = SimpleNamespace(place_order=lambda **kw: "SHOULD_NOT_RUN")
     client = ReadOnlyDhanClient(inner)

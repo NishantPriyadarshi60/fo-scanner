@@ -20,32 +20,39 @@ class BuildupState(str, Enum):
 
 
 def classify_buildup(
-    price_t: float,
-    price_prev: float,
+    price_t: float | None,
+    price_prev: float | None,
     oi_t: float | None,
     oi_prev: float | None,
     *,
-    price_threshold: float,
-    oi_abs_threshold: float,
+    price_pct_threshold: float = 0.5,
+    oi_abs_threshold: float = 25.0,
     oi_pct_threshold: float = 0.5,
 ) -> BuildupState:
     """Classify one fixed contract over one comparison window.
 
-    OI missing → UNDEFINED_BASELINE (never treat as zero).
-    Baseline OI == 0 with new OI → UNDEFINED_BASELINE for % purposes
-    (newly active); absolute rise alone is not auto-labelled here.
+    Price move uses a *percentage* threshold (not fixed rupees), so index options
+    at different premium levels are comparable.
+
+    Missing / non-positive previous price (common for untraded strikes reporting 0)
+    or missing OI → UNDEFINED_BASELINE (never treat as zero activity).
+    Baseline OI <= 0 → UNDEFINED_BASELINE.
     """
+    if price_t is None or price_prev is None:
+        return BuildupState.UNDEFINED_BASELINE
+    if price_prev <= 0 or price_t < 0:
+        return BuildupState.UNDEFINED_BASELINE
     if oi_t is None or oi_prev is None:
         return BuildupState.UNDEFINED_BASELINE
     if oi_prev <= 0:
         return BuildupState.UNDEFINED_BASELINE
 
-    d_price = price_t - price_prev
+    price_pct = ((price_t - price_prev) / price_prev) * 100.0
     d_oi = oi_t - oi_prev
     oi_pct = (d_oi / oi_prev) * 100.0
 
-    price_up = d_price >= price_threshold
-    price_down = d_price <= -price_threshold
+    price_up = price_pct >= price_pct_threshold
+    price_down = price_pct <= -price_pct_threshold
     oi_up = d_oi >= oi_abs_threshold and oi_pct >= oi_pct_threshold
     oi_down = d_oi <= -oi_abs_threshold and abs(oi_pct) >= oi_pct_threshold
 

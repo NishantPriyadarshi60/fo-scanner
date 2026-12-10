@@ -3,7 +3,9 @@ from datetime import date, datetime
 from fo_scanner.market_calendar import (
     IST,
     expiry_chain_tradable,
+    holiday_name,
     in_expiry_settlement_window,
+    is_nse_fo_holiday,
     market_session_open,
 )
 
@@ -39,3 +41,14 @@ def test_spot_stale_after_cash_close():
     assert spot_may_be_stale(datetime(2026, 12, 9, 15, 31, tzinfo=IST)) is True
     assert spot_may_be_stale(datetime(2026, 12, 9, 15, 45, tzinfo=IST)) is True
     assert spot_may_be_stale(datetime(2026, 12, 9, 15, 46, tzinfo=IST)) is False
+
+
+def test_christmas_2026_is_holiday_and_closes_session():
+    assert is_nse_fo_holiday(date(2026, 12, 25)) is True
+    assert holiday_name(date(2026, 12, 25)) == "Christmas"
+    noon = datetime(2026, 12, 25, 12, 0, tzinfo=IST)
+    assert market_session_open(noon) is False
+
+
+def test_ordinary_friday_not_holiday():
+    assert is_nse_fo_holiday(date(2026, 12, 11)) is False

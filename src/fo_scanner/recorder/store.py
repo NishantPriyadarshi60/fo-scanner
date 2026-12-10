@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
+from fo_scanner.analytics.chain_facts import compute_chain_facts
 from fo_scanner.analytics.max_pain import OptionOiRow, compute_max_pain
+from fo_scanner.analytics.synthetic_forward import StrikeQuote, compute_synthetic_forward
 from fo_scanner.config import Settings, get_settings
+from fo_scanner.market_calendar import spot_may_be_stale
 from fo_scanner.providers.dhan_adapter import OptionChainSnapshot
+
+log = logging.getLogger(__name__)
 
 
 class ChainStore:
@@ -63,17 +69,44 @@ class ChainStore:
             request_key=f"{snap.underlying.key}:{snap.expiry.isoformat()}",
             http_status=200,
         )
+        by_strike: dict[float, dict[str, object]] = {}
+        for leg in snap.legs:
+            slot = by_strike.setdefault(
+                leg.strike, {"ce_bid": None, "ce_ask": None, "pe_bid": None, "pe_ask": None}
+            )
+            if leg.option_type == "CE":
+                slot["ce_bid"], slot["ce_ask"] = leg.bid, leg.ask
+            elif leg.option_type == "PE":
+                slot["pe_bid"], slot["pe_ask"] = leg.bid, leg.ask
+        fwd = compute_synthetic_forward(
+            [
+                StrikeQuote(
+                    strike=k,
+                    call_bid=v["ce_bid"],  # type: ignore[arg-type]
+                    call_ask=v["ce_ask"],  # type: ignore[arg-type]
+                    put_bid=v["pe_bid"],  # type: ignore[arg-type]
+                    put_ask=v["pe_ask"],  # type: ignore[arg-type]
+                )
+                for k, v in by_strike.items()
+            ],
+            spot=snap.underlying_ltp,
+        )
+        facts = compute_chain_facts(snap.legs, top_n=3)
+        stale = spot_may_be_stale()
+
         row = conn.execute(
             text(
                 f"""
                 INSERT INTO {self.schema}.chain_snapshots
                     (underlying, under_security_id, under_segment, expiry,
                      underlying_ltp, strike_count, price_obs_at, oi_obs_at,
-                     greeks_obs_at, raw_event_id, payload, received_at)
+                     greeks_obs_at, raw_event_id, payload, received_at,
+                     synthetic_f, atm_strike, basis, spot_stale, pcr_full)
                 VALUES
                     (:underlying, :under_security_id, :under_segment, CAST(:expiry AS date),
                      :underlying_ltp, :strike_count, :price_obs_at, :oi_obs_at,
-                     :greeks_obs_at, :raw_event_id, CAST(:payload AS jsonb), :received_at)
+                     :greeks_obs_at, :raw_event_id, CAST(:payload AS jsonb), :received_at,
+                     :synthetic_f, :atm_strike, :basis, :spot_stale, :pcr_full)
                 RETURNING id
                 """
             ),
@@ -94,49 +127,99 @@ class ChainStore:
                         "raw_event_id": raw_id,
                         "underlying_ltp": snap.underlying_ltp,
                         "leg_count": len(snap.legs),
+                        "call_oi_total": facts.call_oi_total,
+                        "put_oi_total": facts.put_oi_total,
+                        "synth_n_strikes": fwd.n_strikes_used,
                     }
                 ),
                 "received_at": snap.received_at,
+                "synthetic_f": fwd.synthetic_f,
+                "atm_strike": fwd.atm_strike,
+                "basis": fwd.basis,
+                "spot_stale": stale,
+                "pcr_full": facts.pcr_full,
             },
         ).one()
         snapshot_id = int(row[0])
 
-        for leg in snap.legs:
+        walls = (*facts.top_call_walls, *facts.top_put_walls)
+        if walls:
+            conn.execute(
+                text(
+                    f"""
+                    INSERT INTO {self.schema}.chain_walls
+                        (snapshot_id, side, rank, strike, oi)
+                    VALUES
+                        (:snapshot_id, :side, :rank, :strike, :oi)
+                    """
+                ),
+                [
+                    {
+                        "snapshot_id": snapshot_id,
+                        "side": wall.side,
+                        "rank": wall.rank,
+                        "strike": wall.strike,
+                        "oi": wall.oi,
+                    }
+                    for wall in walls
+                ],
+            )
+
+        if snap.legs:
             conn.execute(
                 text(
                     f"""
                     INSERT INTO {self.schema}.chain_legs
                         (snapshot_id, strike, option_type, security_id, last_price,
-                         bid, ask, bid_qty, ask_qty, volume, oi, oi_change, iv,
+                         bid, ask, bid_qty, ask_qty, volume, oi, previous_oi, oi_change,
+                         previous_close_price, average_price, iv,
                          delta, gamma, theta, vega)
                     VALUES
                         (:snapshot_id, :strike, :option_type, :security_id, :last_price,
-                         :bid, :ask, :bid_qty, :ask_qty, :volume, :oi, :oi_change, :iv,
+                         :bid, :ask, :bid_qty, :ask_qty, :volume, :oi, :previous_oi,
+                         :oi_change, :previous_close_price, :average_price, :iv,
                          :delta, :gamma, :theta, :vega)
                     """
                 ),
-                {
-                    "snapshot_id": snapshot_id,
-                    "strike": leg.strike,
-                    "option_type": leg.option_type,
-                    "security_id": leg.security_id,
-                    "last_price": leg.last_price,
-                    "bid": leg.bid,
-                    "ask": leg.ask,
-                    "bid_qty": leg.bid_qty,
-                    "ask_qty": leg.ask_qty,
-                    "volume": leg.volume,
-                    "oi": leg.oi,
-                    "oi_change": leg.oi_change,
-                    "iv": leg.iv,
-                    "delta": leg.delta,
-                    "gamma": leg.gamma,
-                    "theta": leg.theta,
-                    "vega": leg.vega,
-                },
+                [
+                    {
+                        "snapshot_id": snapshot_id,
+                        "strike": leg.strike,
+                        "option_type": leg.option_type,
+                        "security_id": leg.security_id,
+                        "last_price": leg.last_price,
+                        "bid": leg.bid,
+                        "ask": leg.ask,
+                        "bid_qty": leg.bid_qty,
+                        "ask_qty": leg.ask_qty,
+                        "volume": leg.volume,
+                        "oi": leg.oi,
+                        "previous_oi": leg.previous_oi,
+                        "oi_change": leg.oi_change,
+                        "previous_close_price": leg.previous_close_price,
+                        "average_price": leg.average_price,
+                        "iv": leg.iv,
+                        "delta": leg.delta,
+                        "gamma": leg.gamma,
+                        "theta": leg.theta,
+                        "vega": leg.vega,
+                    }
+                    for leg in snap.legs
+                ],
             )
 
         self._store_max_pain(conn, snapshot_id, snap)
+        log.info(
+            "Metrics snapshot_id=%s F=%s atm=%s basis=%s pcr=%.4f walls_ce=%s walls_pe=%s stale=%s",
+            snapshot_id,
+            fwd.synthetic_f,
+            fwd.atm_strike,
+            fwd.basis,
+            facts.pcr_full if facts.pcr_full is not None else float("nan"),
+            [(w.strike, w.oi) for w in facts.top_call_walls],
+            [(w.strike, w.oi) for w in facts.top_put_walls],
+            stale,
+        )
         return snapshot_id
 
     def _store_max_pain(
