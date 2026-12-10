@@ -13,7 +13,7 @@ from fo_scanner.analytics.chain_facts import compute_chain_facts
 from fo_scanner.analytics.max_pain import OptionOiRow, compute_max_pain
 from fo_scanner.analytics.synthetic_forward import StrikeQuote, compute_synthetic_forward
 from fo_scanner.config import Settings, get_settings
-from fo_scanner.market_calendar import spot_may_be_stale
+from fo_scanner.market_calendar import as_ist, in_expiry_settlement_window, spot_may_be_stale
 from fo_scanner.providers.dhan_adapter import OptionChainSnapshot
 
 log = logging.getLogger(__name__)
@@ -92,7 +92,9 @@ class ChainStore:
             spot=snap.underlying_ltp,
         )
         facts = compute_chain_facts(snap.legs, top_n=3)
-        stale = spot_may_be_stale()
+        observed_at = as_ist(snap.received_at)
+        stale = spot_may_be_stale(observed_at)
+        settlement = in_expiry_settlement_window(snap.expiry, observed_at)
 
         row = conn.execute(
             text(
@@ -101,12 +103,14 @@ class ChainStore:
                     (underlying, under_security_id, under_segment, expiry,
                      underlying_ltp, strike_count, price_obs_at, oi_obs_at,
                      greeks_obs_at, raw_event_id, payload, received_at,
-                     synthetic_f, atm_strike, basis, spot_stale, pcr_full)
+                     synthetic_f, atm_strike, basis, spot_stale, pcr_full,
+                     in_settlement_window)
                 VALUES
                     (:underlying, :under_security_id, :under_segment, CAST(:expiry AS date),
                      :underlying_ltp, :strike_count, :price_obs_at, :oi_obs_at,
                      :greeks_obs_at, :raw_event_id, CAST(:payload AS jsonb), :received_at,
-                     :synthetic_f, :atm_strike, :basis, :spot_stale, :pcr_full)
+                     :synthetic_f, :atm_strike, :basis, :spot_stale, :pcr_full,
+                     :in_settlement_window)
                 RETURNING id
                 """
             ),
@@ -138,6 +142,7 @@ class ChainStore:
                 "basis": fwd.basis,
                 "spot_stale": stale,
                 "pcr_full": facts.pcr_full,
+                "in_settlement_window": settlement,
             },
         ).one()
         snapshot_id = int(row[0])

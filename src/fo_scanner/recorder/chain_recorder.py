@@ -12,21 +12,28 @@ from fo_scanner.config import Settings, get_settings
 from fo_scanner.db import connect
 from fo_scanner.market_calendar import (
     expiry_chain_tradable,
+    holiday_calendar_known,
     holiday_name,
     in_expiry_settlement_window,
     is_nse_fo_holiday,
     market_session_open,
     now_ist,
+    select_recordable_expiries,
 )
 from fo_scanner.providers.dhan_adapter import (
     BANKNIFTY,
     NIFTY,
     DhanAdapter,
+    DhanAuthError,
+    DhanRateLimitError,
     UnderlyingSpec,
 )
 from fo_scanner.recorder.store import ChainStore
 
 log = logging.getLogger(__name__)
+
+RATE_LIMIT_BACKOFF_SEC = (15.0, 30.0, 60.0, 120.0)
+TOKEN_EXPIRED_SLEEP_SEC = 300.0
 
 
 @dataclass(frozen=True)
@@ -42,27 +49,43 @@ class ChainRecorder:
         *,
         include_banknifty: bool = False,
         expiries_per_underlying: int = 2,
+        adapter: DhanAdapter | None = None,
+        store: ChainStore | None = None,
     ) -> None:
         self.settings = settings or get_settings()
-        self.adapter = DhanAdapter(self.settings)
-        self.store = ChainStore(self.settings)
+        self.adapter = adapter or DhanAdapter(self.settings)
+        self.store = store or ChainStore(self.settings)
         self.include_banknifty = include_banknifty
         self.expiries_per_underlying = expiries_per_underlying
         self._targets: list[ChainTarget] = []
         self._targets_resolved_on: date | None = None
+        self._rate_limit_hits = 0
+        self._unknown_calendar_warned_on: date | None = None
+        # Targets that failed (any error) during the current capture_once call.
+        self._cycle_failed_targets = 0
 
     def resolve_targets(self) -> list[ChainTarget]:
         underlyings = [NIFTY]
         if self.include_banknifty:
             underlyings.append(BANKNIFTY)
+        now = now_ist()
         targets: list[ChainTarget] = []
         for u in underlyings:
-            expiries = self.adapter.expiry_list(u)[: self.expiries_per_underlying]
-            log.info("Resolved %s expiries for %s: %s", len(expiries), u.key, expiries)
+            listed = self.adapter.expiry_list(u)
+            expiries = select_recordable_expiries(
+                listed, limit=self.expiries_per_underlying, now=now
+            )
+            log.info(
+                "Resolved %s active expiries for %s: %s (from %s listed)",
+                len(expiries),
+                u.key,
+                expiries,
+                listed,
+            )
             for exp in expiries:
                 targets.append(ChainTarget(u, exp))
         self._targets = targets
-        self._targets_resolved_on = now_ist().date()
+        self._targets_resolved_on = now.date()
         return targets
 
     def _targets_need_refresh(self, targets: list[ChainTarget]) -> bool:
@@ -71,11 +94,12 @@ class ChainRecorder:
             return True
         if not targets:
             return True
-        # After expiry-day cutoff the front contract is dead — pull the next one.
+        # After expiry-day cutoff the front contract is dead — pull the next ones once.
         return any(not expiry_chain_tradable(t.expiry) for t in targets)
 
     def capture_once(self, targets: list[ChainTarget] | None = None) -> list[int]:
         targets = targets or self.resolve_targets()
+        self._cycle_failed_targets = 0
         ids: list[int] = []
         now = now_ist()
         for t in targets:
@@ -88,7 +112,7 @@ class ChainRecorder:
                 continue
             if in_expiry_settlement_window(t.expiry, now):
                 log.info(
-                    "Expiry settlement window 15:00–15:30 for %s %s — still recording, flag in research",
+                    "Expiry settlement window 15:00–15:30 for %s %s — still recording",
                     t.underlying.key,
                     t.expiry,
                 )
@@ -106,7 +130,11 @@ class ChainRecorder:
                     len(snap.legs),
                     snap.underlying_ltp,
                 )
+            except (DhanRateLimitError, DhanAuthError):
+                self._cycle_failed_targets += 1
+                raise
             except Exception as exc:
+                self._cycle_failed_targets += 1
                 log.exception(
                     "Failed %s %s: %s", t.underlying.key, t.expiry, type(exc).__name__
                 )
@@ -125,10 +153,15 @@ class ChainRecorder:
                     log.exception("Also failed to persist error event")
         return ids
 
+    def _backoff_rate_limit(self) -> None:
+        idx = min(self._rate_limit_hits, len(RATE_LIMIT_BACKOFF_SEC) - 1)
+        delay = RATE_LIMIT_BACKOFF_SEC[idx]
+        self._rate_limit_hits += 1
+        log.warning("Dhan rate limit (RL001); backing off %.0fs", delay)
+        time.sleep(delay)
+
     def run_loop(self, *, cycles: int | None = None) -> None:
-        targets = self.resolve_targets()
-        if not targets:
-            raise RuntimeError("No chain targets resolved — check token / Data API entitlement")
+        targets: list[ChainTarget] | None = None
         n = 0
         last_token_check = 0.0
         while cycles is None or n < cycles:
@@ -136,10 +169,20 @@ class ChainRecorder:
                 now = now_ist()
                 if self.settings.recorder_respect_market_hours:
                     if is_nse_fo_holiday(now.date()):
-                        log.warning(
-                            "NSE F&O holiday (%s). Sleeping 300s.",
-                            holiday_name(now.date()) or now.date().isoformat(),
-                        )
+                        if not holiday_calendar_known(now.year):
+                            # Unknown calendar year: fail closed, but warn once per day.
+                            if self._unknown_calendar_warned_on != now.date():
+                                log.warning(
+                                    "No NSE holiday calendar for %s — recording paused; "
+                                    "add the list to market_calendar.py",
+                                    now.year,
+                                )
+                                self._unknown_calendar_warned_on = now.date()
+                        else:
+                            log.warning(
+                                "NSE F&O holiday (%s). Sleeping 300s.",
+                                holiday_name(now.date()) or now.date().isoformat(),
+                            )
                         time.sleep(300)
                         continue
                     if not market_session_open(now):
@@ -150,15 +193,21 @@ class ChainRecorder:
                         time.sleep(60)
                         continue
 
-                # Re-check JWT ~every 15 minutes (and on first cycle).
-                if time.monotonic() - last_token_check > 900:
-                    warn_if_token_expiring(
-                        self.settings.dhan_access_token.get_secret_value()
-                    )
+                if time.monotonic() - last_token_check > 900 or last_token_check == 0.0:
+                    token = self.settings.dhan_access_token.get_secret_value()
+                    info = warn_if_token_expiring(token)
                     last_token_check = time.monotonic()
+                    if info.seconds_remaining is not None and info.seconds_remaining <= 0:
+                        log.error(
+                            "Dhan access token expired — pausing capture for %.0fs; "
+                            "renew .env and restart the recorder",
+                            TOKEN_EXPIRED_SLEEP_SEC,
+                        )
+                        time.sleep(TOKEN_EXPIRED_SLEEP_SEC)
+                        continue
 
-                if self._targets_need_refresh(targets):
-                    log.info("Refreshing expiry targets (date rollover or front expired)")
+                if targets is None or self._targets_need_refresh(targets):
+                    log.info("Resolving expiry targets (startup, date rollover or front expired)")
                     targets = self.resolve_targets()
                     if not targets:
                         log.error("No targets after refresh — sleeping 60s")
@@ -166,7 +215,11 @@ class ChainRecorder:
                         continue
 
                 started = time.monotonic()
-                self.capture_once(targets)
+                ids = self.capture_once(targets)
+                # Reset backoff only after a fully clean cycle: something stored and
+                # no target failed (rate-limit errors abort the cycle via exception).
+                if ids and self._cycle_failed_targets == 0:
+                    self._rate_limit_hits = 0
                 n += 1
                 elapsed = time.monotonic() - started
                 sleep_for = max(0.0, self.settings.chain_cycle_target_sec - elapsed)
@@ -180,6 +233,14 @@ class ChainRecorder:
                 if cycles is not None and n >= cycles:
                     break
                 time.sleep(sleep_for)
+            except DhanRateLimitError:
+                self._backoff_rate_limit()
+            except DhanAuthError:
+                log.error(
+                    "Dhan rejected the access token — pausing capture for %.0fs",
+                    TOKEN_EXPIRED_SLEEP_SEC,
+                )
+                time.sleep(TOKEN_EXPIRED_SLEEP_SEC)
             except Exception:
                 log.exception("Recorder cycle crashed; sleeping 15s then continuing")
                 time.sleep(15)

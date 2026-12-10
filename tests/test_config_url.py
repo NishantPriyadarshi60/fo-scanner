@@ -19,7 +19,5 @@ def test_sqlalchemy_url_encodes_special_password_chars():
     assert url.password == "p@ss/w:rd"
     assert url.host == "127.0.0.1"
     assert url.database == "db"
-    rendered = url.render_as_string(hide_password=False)
-    assert "p@ss/w:rd" not in rendered or "%40" in rendered or url.password == "p@ss/w:rd"
     # URL.create keeps password structured; string form percent-encodes @
     assert "%40" in url.render_as_string(hide_password=False)

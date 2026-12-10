@@ -49,18 +49,32 @@ def now_ist() -> datetime:
     return datetime.now(IST)
 
 
+def as_ist(when: datetime) -> datetime:
+    """Normalize an aware or naive timestamp to IST. Naive values are treated as UTC."""
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=ZoneInfo("UTC"))
+    return when.astimezone(IST)
+
+
 def is_weekday(now: datetime | None = None) -> bool:
     now = now or now_ist()
     return now.weekday() < 5
 
 
+def holiday_calendar_known(year: int) -> bool:
+    return year in NSE_FO_HOLIDAYS_BY_YEAR
+
+
 def is_nse_fo_holiday(d: date | None = None) -> bool:
-    """True on declared NSE F&O trading holidays (not weekend-only calendar gaps)."""
+    """True on declared NSE F&O trading holidays.
+
+    Unknown years fail closed (treated as holiday) so automated recording
+    does not run on an unverified calendar.
+    """
     d = d or now_ist().date()
     holidays = NSE_FO_HOLIDAYS_BY_YEAR.get(d.year)
     if holidays is None:
-        # Unknown year: fail closed for automated recording (manual override via settings).
-        return False
+        return True
     return d in holidays
 
 
@@ -68,7 +82,8 @@ def holiday_name(d: date | None = None) -> str | None:
     d = d or now_ist().date()
     if not is_nse_fo_holiday(d):
         return None
-    # Names are informational only; gate uses the date set.
+    if not holiday_calendar_known(d.year):
+        return f"unknown NSE F&O calendar for {d.year}"
     names = {
         date(2026, 1, 26): "Republic Day",
         date(2026, 3, 3): "Holi",
@@ -101,11 +116,29 @@ def market_session_open(now: datetime | None = None) -> bool:
 
 
 def expiry_chain_tradable(expiry: date, now: datetime | None = None) -> bool:
-    """Skip expiring index chain after 15:30 IST on its expiry day."""
+    """True while this expiry is still recordable."""
     now = now or now_ist()
+    if expiry < now.date():
+        return False
     if expiry != now.date():
         return True
     return now.time() <= EXPIRY_CHAIN_CUTOFF
+
+
+def expiry_is_recordable(expiry: date, now: datetime | None = None) -> bool:
+    return expiry_chain_tradable(expiry, now)
+
+
+def select_recordable_expiries(
+    expiries: list[date],
+    *,
+    limit: int,
+    now: datetime | None = None,
+) -> list[date]:
+    """Drop expired / post-cutoff dates, then take the nearest remaining contracts."""
+    now = now or now_ist()
+    active = [e for e in sorted(expiries) if expiry_is_recordable(e, now)]
+    return active[:limit]
 
 
 def in_expiry_settlement_window(expiry: date, now: datetime | None = None) -> bool:
@@ -121,8 +154,11 @@ def spot_may_be_stale(now: datetime | None = None) -> bool:
     """True in 15:30–15:45 IST weekdays when options may still trade but spot is not continuous.
 
     Prefer synthetic forward for ATM / moneyness / residual spot-effect in this window.
+    Pass the snapshot observation time; do not rely on wall-clock at insert time.
     """
     now = now or now_ist()
+    if now.tzinfo is not None:
+        now = now.astimezone(IST)
     if not is_weekday(now) or is_nse_fo_holiday(now.date()):
         return False
     t = now.time()

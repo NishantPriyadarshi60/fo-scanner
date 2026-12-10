@@ -43,20 +43,29 @@ def connect(settings: Settings | None = None) -> Iterator:
         yield conn
 
 
-def _run_sql_file(conn, path: Path, schema: str) -> None:
-    """Execute statements from a migration file.
+def migration_statements(sql_text: str, schema: str) -> list[str]:
+    """Split a migration file into executable statements.
 
     Full-line `--` comments are removed *before* splitting on `;` so a semicolon
-    inside a comment cannot create a bogus statement fragment.
+    inside a comment cannot create a bogus statement fragment. Leading comments
+    must not drop a following CREATE SCHEMA.
     """
-    ddl = path.read_text(encoding="utf-8-sig").replace("{{SCHEMA}}", schema)
+    ddl = sql_text.replace("{{SCHEMA}}", schema)
     without_line_comments = "\n".join(
         line for line in ddl.splitlines() if not line.strip().startswith("--")
     )
+    out: list[str] = []
     for stmt in without_line_comments.split(";"):
         cleaned = stmt.strip()
         if cleaned:
-            conn.execute(text(cleaned))
+            out.append(cleaned)
+    return out
+
+
+def _run_sql_file(conn, path: Path, schema: str) -> None:
+    ddl = path.read_text(encoding="utf-8-sig")
+    for stmt in migration_statements(ddl, schema):
+        conn.execute(text(stmt))
 
 
 def ensure_schema(settings: Settings | None = None) -> None:

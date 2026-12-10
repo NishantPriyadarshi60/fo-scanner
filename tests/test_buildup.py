@@ -37,6 +37,14 @@ def test_missing_oi_never_zero():
     )
 
 
+def test_zero_current_price_undefined():
+    # price_t == 0 must not classify as Short Buildup
+    assert (
+        classify_buildup(0, 100, 200, 100, price_pct_threshold=0.5, oi_abs_threshold=25)
+        == BuildupState.UNDEFINED_BASELINE
+    )
+
+
 def test_zero_previous_price_undefined():
     # Untraded / stale strikes often report previous price 0 — not long buildup.
     assert (
@@ -56,5 +64,33 @@ def test_noise_is_no_significant_change():
     # +0.1% price move below 0.5% threshold
     assert (
         classify_buildup(100.1, 100.0, 101, 100, price_pct_threshold=0.5, oi_abs_threshold=25)
+        == BuildupState.NO_SIGNIFICANT_CHANGE
+    )
+
+
+def test_zero_thresholds_no_change_is_no_significant_change():
+    assert (
+        classify_buildup(
+            100, 100, 100, 100,
+            price_pct_threshold=0, oi_abs_threshold=0, oi_pct_threshold=0,
+        )
+        == BuildupState.NO_SIGNIFICANT_CHANGE
+    )
+
+
+def test_zero_thresholds_real_moves_still_classified():
+    assert (
+        classify_buildup(
+            101, 100, 200, 100,
+            price_pct_threshold=0, oi_abs_threshold=0, oi_pct_threshold=0,
+        )
+        == BuildupState.LONG_BUILDUP
+    )
+    # Price moved, OI unchanged → still no significant change
+    assert (
+        classify_buildup(
+            101, 100, 100, 100,
+            price_pct_threshold=0, oi_abs_threshold=0, oi_pct_threshold=0,
+        )
         == BuildupState.NO_SIGNIFICANT_CHANGE
     )

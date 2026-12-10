@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     db_name: str = Field(alias="DB_NAME")
     db_user: str = Field(alias="DB_USER")
     db_password: SecretStr = Field(alias="DB_PASSWORD")
-    db_schema: str = Field(default="scanner", alias="DB_SCHEMA")
+    db_schema: str = Field(default="test", alias="DB_SCHEMA")
 
     # Recorder defaults — conservative until Dhan confirms hourly/daily caps in writing.
     # Unofficial sources mention ~600/hour; 6s spacing ≈ 600/hour ceiling.

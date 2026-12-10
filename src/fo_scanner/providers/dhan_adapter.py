@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -63,6 +64,73 @@ class OptionChainSnapshot:
     price_obs_at: datetime | None
     oi_obs_at: datetime | None
     greeks_obs_at: datetime | None
+
+
+class DhanRateLimitError(RuntimeError):
+    """Raised when Dhan reports RL001 / rate limiting."""
+
+
+class DhanAuthError(RuntimeError):
+    """Raised when Dhan rejects the access token."""
+
+
+def _is_failure_status(value: Any) -> bool:
+    return str(value or "").strip().lower() != "success"
+
+
+def _collect_error_fields(node: Any, texts: list[str], codes: list[str]) -> None:
+    """Collect structured error fields (and remarks dicts) — never the data payload."""
+    if not isinstance(node, dict):
+        return
+    for key in ("remarks", "errorCode", "errorType", "errorMessage",
+                "error_code", "error_type", "error_message"):
+        value = node.get(key)
+        if isinstance(value, dict):
+            _collect_error_fields(value, texts, codes)
+        elif value is not None and str(value).strip():
+            texts.append(str(value))
+            if key.lower() in ("errorcode", "error_code"):
+                codes.append(str(value).strip().upper())
+
+
+def _response_failed(resp: dict[str, Any]) -> bool:
+    if _is_failure_status(resp.get("status")):
+        return True
+    data = resp.get("data")
+    # Observed SDK shape: data == {"status": ..., "data": <payload>}
+    return (
+        isinstance(data, dict)
+        and {"status", "data"} <= set(data.keys())
+        and _is_failure_status(data.get("status"))
+    )
+
+
+def _raise_if_provider_error(resp: dict[str, Any]) -> None:
+    """Classify rate-limit / auth failures from structured error fields only.
+
+    Only failed responses are inspected (outer status != "success", or the
+    nested {"status", "data"} envelope reporting a non-success status).
+    """
+    if not _response_failed(resp):
+        return
+
+    texts: list[str] = []
+    codes: list[str] = []
+    _collect_error_fields(resp, texts, codes)
+    data = resp.get("data")
+    if isinstance(data, dict):
+        _collect_error_fields(data, texts, codes)
+
+    combined = " ".join(texts).upper()
+    detail = texts[0] if texts else ""
+    tokens = set(re.findall(r"[A-Z0-9]+(?:-[A-Z0-9]+)*", combined)) | set(codes)
+    if "RL001" in tokens or "RATE LIMIT" in combined:
+        raise DhanRateLimitError(f"Dhan rate limited: {detail or 'RL001'}")
+    if tokens & {"DH-901", "807"} or any(
+        phrase in combined
+        for phrase in ("INVALID TOKEN", "TOKEN EXPIRED", "UNAUTHORIZED")
+    ):
+        raise DhanAuthError(f"Dhan auth rejected: {detail or 'token'}")
 
 
 class RateLimiter:
@@ -149,6 +217,7 @@ class DhanAdapter:
     @staticmethod
     def _unwrap_payload(resp: dict[str, Any]) -> Any:
         """Dhan SDK may nest as {status, data: {status, data: ...}}."""
+        _raise_if_provider_error(resp)
         if resp.get("status") != "success":
             raise RuntimeError(f"Dhan request failed: {resp.get('remarks')}")
         data = resp.get("data")

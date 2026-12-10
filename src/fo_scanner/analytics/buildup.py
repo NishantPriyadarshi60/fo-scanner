@@ -40,7 +40,7 @@ def classify_buildup(
     """
     if price_t is None or price_prev is None:
         return BuildupState.UNDEFINED_BASELINE
-    if price_prev <= 0 or price_t < 0:
+    if price_prev <= 0 or price_t <= 0:
         return BuildupState.UNDEFINED_BASELINE
     if oi_t is None or oi_prev is None:
         return BuildupState.UNDEFINED_BASELINE
@@ -51,10 +51,12 @@ def classify_buildup(
     d_oi = oi_t - oi_prev
     oi_pct = (d_oi / oi_prev) * 100.0
 
-    price_up = price_pct >= price_pct_threshold
-    price_down = price_pct <= -price_pct_threshold
-    oi_up = d_oi >= oi_abs_threshold and oi_pct >= oi_pct_threshold
-    oi_down = d_oi <= -oi_abs_threshold and abs(oi_pct) >= oi_pct_threshold
+    # Strict sign checks: a zero change is never "up" or "down", even if a
+    # threshold is 0 (otherwise a no-change pair would read as Long Buildup).
+    price_up = price_pct > 0 and price_pct >= price_pct_threshold
+    price_down = price_pct < 0 and price_pct <= -price_pct_threshold
+    oi_up = d_oi > 0 and d_oi >= oi_abs_threshold and oi_pct >= oi_pct_threshold
+    oi_down = d_oi < 0 and d_oi <= -oi_abs_threshold and abs(oi_pct) >= oi_pct_threshold
 
     if price_up and oi_up:
         return BuildupState.LONG_BUILDUP

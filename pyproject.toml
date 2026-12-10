@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
   "dhanhq>=2.0.2",
+  "tzdata>=2024.1; sys_platform == \"win32\"",
   "python-dotenv>=1.0.0",
   "psycopg2-binary>=2.9.9",
   "SQLAlchemy>=2.0.0",
