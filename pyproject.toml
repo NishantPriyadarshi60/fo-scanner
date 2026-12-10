@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fo-scanner"
+version = "0.1.0"
+description = "Real-time Indian index F&O analysis recorder and engines"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "dhanhq>=2.0.2",
+  "python-dotenv>=1.0.0",
+  "psycopg2-binary>=2.9.9",
+  "SQLAlchemy>=2.0.0",
+  "pydantic>=2.0.0",
+  "pydantic-settings>=2.0.0",
+  "httpx>=0.27.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

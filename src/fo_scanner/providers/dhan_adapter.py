@@ -1,0 +1,201 @@
+"""Dhan provider adapter → typed models. Analysis code must not parse raw Dhan dicts."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from typing import Any
+
+from dhanhq import DhanContext, dhanhq
+
+from fo_scanner.config import Settings, get_settings
+from fo_scanner.providers.readonly_client import ReadOnlyDhanClient
+
+
+@dataclass(frozen=True)
+class UnderlyingSpec:
+    key: str
+    security_id: int
+    exchange_segment: str
+    # Lot / multiplier for max-pain units — verify on live account before trusting P&L scale.
+    multiplier: float = 1.0
+
+
+# Start with Nifty only in production recorder until stable; Bank Nifty listed for later.
+NIFTY = UnderlyingSpec("NIFTY", 13, "IDX_I", multiplier=1.0)
+BANKNIFTY = UnderlyingSpec("BANKNIFTY", 25, "IDX_I", multiplier=1.0)
+
+
+@dataclass(frozen=True)
+class ChainLeg:
+    strike: float
+    option_type: str  # CE | PE
+    security_id: int | None
+    last_price: float | None
+    bid: float | None
+    ask: float | None
+    bid_qty: int | None
+    ask_qty: int | None
+    volume: int | None
+    oi: int | None
+    oi_change: int | None
+    iv: float | None
+    delta: float | None
+    gamma: float | None
+    theta: float | None
+    vega: float | None
+
+
+@dataclass(frozen=True)
+class OptionChainSnapshot:
+    underlying: UnderlyingSpec
+    expiry: date
+    underlying_ltp: float | None
+    legs: tuple[ChainLeg, ...]
+    raw: dict[str, Any]
+    received_at: datetime
+    # Provider often omits true OI publish time — leave None until verified.
+    price_obs_at: datetime | None
+    oi_obs_at: datetime | None
+    greeks_obs_at: datetime | None
+
+
+class RateLimiter:
+    """Enforce minimum spacing between unique option-chain requests."""
+
+    def __init__(self, min_interval_sec: float) -> None:
+        self.min_interval_sec = min_interval_sec
+        self._last = 0.0
+
+    def wait(self) -> None:
+        now = time.monotonic()
+        elapsed = now - self._last
+        if elapsed < self.min_interval_sec:
+            time.sleep(self.min_interval_sec - elapsed)
+        self._last = time.monotonic()
+
+
+def _num(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _int(value: Any) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_leg(strike: float, option_type: str, node: dict[str, Any] | None) -> ChainLeg | None:
+    if not node:
+        return None
+    greeks = node.get("greeks") or {}
+    return ChainLeg(
+        strike=strike,
+        option_type=option_type,
+        security_id=_int(node.get("security_id")),
+        last_price=_num(node.get("last_price")),
+        bid=_num(node.get("top_bid_price")),
+        ask=_num(node.get("top_ask_price")),
+        bid_qty=_int(node.get("top_bid_quantity")),
+        ask_qty=_int(node.get("top_ask_quantity")),
+        volume=_int(node.get("volume")),
+        oi=_int(node.get("oi")),
+        oi_change=_int(node.get("oi_change")),
+        iv=_num(node.get("implied_volatility")),
+        delta=_num(greeks.get("delta")),
+        gamma=_num(greeks.get("gamma")),
+        theta=_num(greeks.get("theta")),
+        vega=_num(greeks.get("vega")),
+    )
+
+
+class DhanAdapter:
+    """Market-data adapter. Order/fund methods are blocked at the client proxy."""
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        self.settings = settings or get_settings()
+        token = self.settings.dhan_access_token.get_secret_value()
+        ctx = DhanContext(self.settings.dhan_client_id, token)
+        # Never expose the raw SDK client on this object.
+        self.__client = ReadOnlyDhanClient(dhanhq(ctx))
+        self.limiter = RateLimiter(self.settings.chain_min_interval_sec)
+
+    @staticmethod
+    def _unwrap_payload(resp: dict[str, Any]) -> Any:
+        """Dhan SDK may nest as {status, data: {status, data: ...}}."""
+        if resp.get("status") != "success":
+            raise RuntimeError(f"Dhan request failed: {resp.get('remarks')}")
+        data = resp.get("data")
+        # Observed SDK shape: data == {"status": "success", "data": <payload>}
+        if isinstance(data, dict) and set(data.keys()) >= {"status", "data"}:
+            if data.get("status") != "success":
+                raise RuntimeError(f"Dhan nested failure: {data.get('status')}")
+            return data.get("data")
+        return data
+
+    def expiry_list(self, underlying: UnderlyingSpec) -> list[date]:
+        self.limiter.wait()
+        resp = self.__client.expiry_list(
+            under_security_id=underlying.security_id,
+            under_exchange_segment=underlying.exchange_segment,
+        )
+        payload = self._unwrap_payload(resp)
+        items: list[Any]
+        if isinstance(payload, list):
+            items = payload
+        elif isinstance(payload, dict):
+            items = payload.get("data") or payload.get("expiries") or []
+        else:
+            items = []
+        out: list[date] = []
+        for item in items:
+            if isinstance(item, str):
+                out.append(date.fromisoformat(item[:10]))
+            elif isinstance(item, dict):
+                raw = item.get("expiry") or item.get("expiry_date")
+                if raw:
+                    out.append(date.fromisoformat(str(raw)[:10]))
+        return sorted(out)
+
+    def option_chain(self, underlying: UnderlyingSpec, expiry: date) -> OptionChainSnapshot:
+        self.limiter.wait()
+        received_at = datetime.now(timezone.utc)
+        resp = self.__client.option_chain(
+            under_security_id=underlying.security_id,
+            under_exchange_segment=underlying.exchange_segment,
+            expiry=expiry.isoformat(),
+        )
+        data = self._unwrap_payload(resp)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"Unexpected option_chain payload type: {type(data).__name__}")
+        oc = data.get("oc") or {}
+        legs: list[ChainLeg] = []
+        for strike_key, node in oc.items():
+            strike = float(strike_key)
+            ce = _parse_leg(strike, "CE", (node or {}).get("ce"))
+            pe = _parse_leg(strike, "PE", (node or {}).get("pe"))
+            if ce:
+                legs.append(ce)
+            if pe:
+                legs.append(pe)
+        legs.sort(key=lambda x: (x.strike, x.option_type))
+        return OptionChainSnapshot(
+            underlying=underlying,
+            expiry=expiry,
+            underlying_ltp=_num(data.get("last_price")),
+            legs=tuple(legs),
+            raw=resp,
+            received_at=received_at,
+            price_obs_at=None,
+            oi_obs_at=None,
+            greeks_obs_at=None,
+        )
