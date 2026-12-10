@@ -32,14 +32,14 @@ pip install pytest
 # DB + Dhan auth (prints only non-secret config)
 python scripts/check_connectivity.py
 
-# One Nifty capture cycle (2 nearest expiries)
-python scripts/run_recorder.py --cycles 1
+# Continuous soak until Ctrl+C (Nifty, 2 nearest expiries)
+python scripts/run_recorder.py
 
-# Continuous-ish: 5 cycles (~20s target spacing)
+# Limited run
 python scripts/run_recorder.py --cycles 5
 
 # Later: include Bank Nifty
-python scripts/run_recorder.py --cycles 1 --banknifty
+python scripts/run_recorder.py --banknifty
 ```
 
 ```bash

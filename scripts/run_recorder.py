@@ -1,6 +1,7 @@
 """Run the option-chain recorder (Nifty-first).
 
 Usage:
+  python scripts/run_recorder.py              # continuous until Ctrl+C
   python scripts/run_recorder.py --cycles 1
   python scripts/run_recorder.py --cycles 5 --banknifty
 """
@@ -22,7 +23,12 @@ from fo_scanner.recorder.chain_recorder import ChainRecorder
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="F&O option-chain recorder")
-    parser.add_argument("--cycles", type=int, default=1, help="Number of capture cycles")
+    parser.add_argument(
+        "--cycles",
+        type=int,
+        default=None,
+        help="Stop after N cycles (default: run forever until Ctrl+C)",
+    )
     parser.add_argument(
         "--banknifty",
         action="store_true",
@@ -43,6 +49,8 @@ def main() -> int:
 
     settings = get_settings()
     print("Config (no secrets):", settings.safe_summary())
+    if args.cycles is None:
+        print("Running continuously until Ctrl+C (pass --cycles N to limit).")
     ensure_schema(settings)
 
     recorder = ChainRecorder(
@@ -50,7 +58,10 @@ def main() -> int:
         include_banknifty=args.banknifty,
         expiries_per_underlying=args.expiries,
     )
-    recorder.run_loop(cycles=args.cycles)
+    try:
+        recorder.run_loop(cycles=args.cycles)
+    except KeyboardInterrupt:
+        logging.getLogger(__name__).info("Stopped by user (Ctrl+C).")
     return 0
 
 
