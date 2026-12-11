@@ -39,6 +39,7 @@ def _recorder(monkeypatch) -> ChainRecorder:
     rec._targets_resolved_on = None
     rec._rate_limit_hits = 0
     rec._cycle_failed_targets = 0
+    rec.fallback = None
 
     @contextmanager
     def fake_connect(settings=None):

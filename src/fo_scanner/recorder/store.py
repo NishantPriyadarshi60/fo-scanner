@@ -59,6 +59,25 @@ class ChainStore:
         ).one()
         return int(row[0])
 
+    def snapshot_already_stored(self, conn: Connection, snap: OptionChainSnapshot) -> bool:
+        row = conn.execute(
+            text(
+                f"""
+                SELECT id FROM {self.schema}.chain_snapshots
+                WHERE underlying = :underlying
+                  AND expiry = CAST(:expiry AS date)
+                  AND received_at = :received_at
+                LIMIT 1
+                """
+            ),
+            {
+                "underlying": snap.underlying.key,
+                "expiry": snap.expiry.isoformat(),
+                "received_at": snap.received_at,
+            },
+        ).first()
+        return row is not None
+
     def insert_snapshot(self, conn: Connection, snap: OptionChainSnapshot) -> int:
         raw_id = self.insert_raw_event(
             conn,

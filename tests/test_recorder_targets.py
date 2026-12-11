@@ -17,6 +17,7 @@ def _recorder(listed: list[date]) -> ChainRecorder:
     rec._targets = []
     rec._targets_resolved_on = None
     rec._rate_limit_hits = 0
+    rec.fallback = None
     return rec
 
 

@@ -28,6 +28,7 @@ from fo_scanner.providers.dhan_adapter import (
     DhanRateLimitError,
     UnderlyingSpec,
 )
+from fo_scanner.recorder.fallback import LocalFallback, is_db_unavailable
 from fo_scanner.recorder.store import ChainStore
 
 log = logging.getLogger(__name__)
@@ -63,6 +64,33 @@ class ChainRecorder:
         self._unknown_calendar_warned_on: date | None = None
         # Targets that failed (any error) during the current capture_once call.
         self._cycle_failed_targets = 0
+        self.fallback = LocalFallback()
+
+    def _insert_snapshot(self, snap) -> int:
+        with connect(self.settings) as conn:
+            return self.store.insert_snapshot(conn, snap)
+
+    def _snapshot_already_stored(self, snap) -> bool:
+        with connect(self.settings) as conn:
+            return self.store.snapshot_already_stored(conn, snap)
+
+    def flush_fallback(self) -> int:
+        fallback = getattr(self, "fallback", None)
+        if fallback is None or fallback.pending_count() == 0:
+            return 0
+        try:
+            moved = fallback.flush(
+                self._insert_snapshot, already_stored=self._snapshot_already_stored
+            )
+        except Exception as exc:
+            if is_db_unavailable(exc):
+                log.warning("Fallback still queued — database unavailable")
+                return 0
+            log.exception("Fallback flush failed")
+            return 0
+        if moved:
+            log.info("Transferred %s fallback snapshot(s) into the database", moved)
+        return moved
 
     def resolve_targets(self) -> list[ChainTarget]:
         underlyings = [NIFTY]
@@ -101,6 +129,7 @@ class ChainRecorder:
         targets = targets or self.resolve_targets()
         self._cycle_failed_targets = 0
         ids: list[int] = []
+        self.flush_fallback()
         now = now_ist()
         for t in targets:
             if not expiry_chain_tradable(t.expiry, now):
@@ -116,6 +145,7 @@ class ChainRecorder:
                     t.underlying.key,
                     t.expiry,
                 )
+            snap = None
             try:
                 # Fetch outside any DB transaction so HTTP latency cannot hold locks.
                 snap = self.adapter.option_chain(t.underlying, t.expiry)
@@ -135,6 +165,17 @@ class ChainRecorder:
                 raise
             except Exception as exc:
                 self._cycle_failed_targets += 1
+                if snap is not None and is_db_unavailable(exc):
+                    try:
+                        self.fallback.queue_snapshot(snap)
+                        log.warning(
+                            "Database unavailable — kept %s %s snapshot in local Excel fallback",
+                            t.underlying.key,
+                            t.expiry,
+                        )
+                        continue
+                    except Exception:
+                        log.exception("Could not write local fallback snapshot")
                 log.exception(
                     "Failed %s %s: %s", t.underlying.key, t.expiry, type(exc).__name__
                 )

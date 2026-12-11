@@ -18,6 +18,7 @@ venv/
 # Local data / dumps (may contain market data or tokens)
 data/raw/
 data/tmp/
+data/fallback/
 *.log
 logs/
 
