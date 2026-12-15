@@ -64,6 +64,9 @@ class OptionChainSnapshot:
     price_obs_at: datetime | None
     oi_obs_at: datetime | None
     greeks_obs_at: datetime | None
+    # Set when a snapshot is queued locally, so replay can match the same row
+    # even if two fetches share a clock tick.
+    fallback_id: str | None = None
 
 
 class DhanRateLimitError(RuntimeError):

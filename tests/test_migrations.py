@@ -27,3 +27,4 @@ def test_migration_files_are_numbered_and_present():
     names = sorted(p.name for p in Path(SQL_DIR).glob("*.sql"))
     assert names[0] == "001_init.sql"
     assert "004_settlement_window.sql" in names
+    assert "005_fallback_id.sql" in names

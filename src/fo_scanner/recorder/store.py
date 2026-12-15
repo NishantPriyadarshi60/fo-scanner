@@ -60,21 +60,23 @@ class ChainStore:
         return int(row[0])
 
     def snapshot_already_stored(self, conn: Connection, snap: OptionChainSnapshot) -> bool:
+        """True when this queued snapshot was already inserted.
+
+        Match on fallback_id only. received_at can collide when two fetches
+        land in the same Windows clock tick (~15 ms).
+        """
+        fallback_id = getattr(snap, "fallback_id", None)
+        if not fallback_id:
+            return False
         row = conn.execute(
             text(
                 f"""
                 SELECT id FROM {self.schema}.chain_snapshots
-                WHERE underlying = :underlying
-                  AND expiry = CAST(:expiry AS date)
-                  AND received_at = :received_at
+                WHERE fallback_id = :fallback_id
                 LIMIT 1
                 """
             ),
-            {
-                "underlying": snap.underlying.key,
-                "expiry": snap.expiry.isoformat(),
-                "received_at": snap.received_at,
-            },
+            {"fallback_id": fallback_id},
         ).first()
         return row is not None
 
@@ -123,13 +125,14 @@ class ChainStore:
                      underlying_ltp, strike_count, price_obs_at, oi_obs_at,
                      greeks_obs_at, raw_event_id, payload, received_at,
                      synthetic_f, atm_strike, basis, spot_stale, pcr_full,
-                     in_settlement_window)
+                     in_settlement_window, fallback_id)
                 VALUES
                     (:underlying, :under_security_id, :under_segment, CAST(:expiry AS date),
                      :underlying_ltp, :strike_count, :price_obs_at, :oi_obs_at,
                      :greeks_obs_at, :raw_event_id, CAST(:payload AS jsonb), :received_at,
                      :synthetic_f, :atm_strike, :basis, :spot_stale, :pcr_full,
-                     :in_settlement_window)
+                     :in_settlement_window, :fallback_id)
+                ON CONFLICT (fallback_id) WHERE fallback_id IS NOT NULL DO NOTHING
                 RETURNING id
                 """
             ),
@@ -162,8 +165,23 @@ class ChainStore:
                 "spot_stale": stale,
                 "pcr_full": facts.pcr_full,
                 "in_settlement_window": settlement,
+                "fallback_id": getattr(snap, "fallback_id", None),
             },
-        ).one()
+        ).first()
+        if row is None:
+            existing = conn.execute(
+                text(
+                    f"""
+                    SELECT id FROM {self.schema}.chain_snapshots
+                    WHERE fallback_id = :fallback_id
+                    LIMIT 1
+                    """
+                ),
+                {"fallback_id": getattr(snap, "fallback_id", None)},
+            ).first()
+            if existing is None:
+                raise RuntimeError("Snapshot insert conflicted but no existing fallback_id row was found")
+            return int(existing[0])
         snapshot_id = int(row[0])
 
         walls = (*facts.top_call_walls, *facts.top_put_walls)

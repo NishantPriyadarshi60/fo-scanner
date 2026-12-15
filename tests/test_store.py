@@ -37,6 +37,9 @@ class _Result:
     def one(self):
         return (self._value,)
 
+    def first(self):
+        return (self._value,)
+
 
 def test_insert_snapshot_batches_legs_and_uses_snapshot_time():
     store = ChainStore.__new__(ChainStore)
@@ -77,6 +80,7 @@ def test_insert_snapshot_batches_legs_and_uses_snapshot_time():
     assert len(snap_inserts) == 1
     assert snap_inserts[0]["spot_stale"] is False
     assert snap_inserts[0]["in_settlement_window"] is False
+    assert snap_inserts[0]["fallback_id"] is None
 
     leg_inserts = [p for sql, p in executed if "INSERT INTO test.chain_legs" in sql]
     assert len(leg_inserts) == 1
