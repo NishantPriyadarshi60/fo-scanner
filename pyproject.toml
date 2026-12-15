@@ -18,13 +18,21 @@ dependencies = [
   "pydantic-settings>=2.0.0",
   "httpx>=0.27.0",
   "openpyxl>=3.1.0",
+  "paramiko>=3.4,<5",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0.0"]
 
+[project.scripts]
+fo-scanner-dashboard = "fo_scanner.dashboard.server:main"
+fo-scanner-tunnel = "fo_scanner.tunnel.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"fo_scanner.dashboard" = ["static/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

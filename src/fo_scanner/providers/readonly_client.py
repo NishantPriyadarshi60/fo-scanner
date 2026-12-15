@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Final
 
 # Data-only surface for this product. Expand deliberately when a read API is needed.
+# Every name must exist on dhanhq 2.3.0 (`tests/test_readonly_history_guard.py`).
 ALLOWED_DHAN_METHODS: Final[frozenset[str]] = frozenset(
     {
         "expiry_list",
@@ -13,9 +14,8 @@ ALLOWED_DHAN_METHODS: Final[frozenset[str]] = frozenset(
         "ohlc_data",
         "quote_data",
         "historical_daily_data",
-        "intraday_minute_data",
-        "intraday_minute_data_grouped",
-        "expired_options_data",  # DhanHQ history; allowlist must match SDK name
+        "intraday_minute_data",  # POST /charts/intraday (1-min futures + OI)
+        "expired_options_data",  # POST /charts/rollingoption (expired options history)
     }
 )
 
@@ -31,6 +31,15 @@ BLOCKED_EXAMPLES: Final[tuple[str, ...]] = (
     "get_fund_limits",
     "get_trade_book",
     "get_order_by_id",
+    "exit_all_positions",
+    "kill_switch",
+    "place_super_order",
+    "place_forever",
+    "place_conditional_order",
+    "convert_position",
+    "margin_calculator",
+    "edis_inquiry",
+    "generate_tpin",
 )
 
 

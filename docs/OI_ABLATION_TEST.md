@@ -1,6 +1,8 @@
 # OI ablation test (specification only)
 
-Status: **spec written; not run**. Do not claim OI adds directional edge until Stage A/B pass.
+Status: **spec written; Stage A pipeline implemented (`src/fo_scanner/ablation/`, `scripts/run_stage_a_ablation.py`) and checked on synthetic data only; not yet run on real history**. Do not claim OI adds directional edge until Stage A/B pass.
+
+Implementation notes (Dec 2026): current Dhan docs say rollingoption returns **up to one day per call** (probe with `--span-test`); `expiryCode` is 1/2/3 (near/next/far). Expired futures contracts are **not** in `/charts/intraday` (active instruments only), so M1 (futures ΔOI%) only runs where futures bars are supplied; otherwise the label falls back to rollingoption `spot` and M1/M3 are reported NOT_RUN. Expiry days are approximated by weekday rule (Thu → Tue from 1 Sep 2025; holidays per known calendar).
 
 ## Goal
 

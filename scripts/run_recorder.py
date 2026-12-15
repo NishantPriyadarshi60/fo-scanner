@@ -4,6 +4,7 @@ Usage:
   python scripts/run_recorder.py              # continuous until Ctrl+C
   python scripts/run_recorder.py --cycles 1
   python scripts/run_recorder.py --cycles 5 --banknifty
+  python scripts/run_recorder.py --with-tunnel   # also keeps the SSH tunnel alive (see README)
 """
 
 from __future__ import annotations
@@ -40,6 +41,17 @@ def main() -> int:
         default=2,
         help="Expiries per underlying (default 2)",
     )
+    parser.add_argument(
+        "--with-tunnel",
+        action="store_true",
+        help="Also run the supervised SSH tunnel (SSL_TUNNELING_DB in .env) in this process. "
+        "Standalone `python scripts/run_tunnel.py` in its own window is the recommended way.",
+    )
+    parser.add_argument(
+        "--trust-new-host",
+        action="store_true",
+        help="With --with-tunnel, FIRST RUN ONLY: record an unknown SSH host key in known_hosts",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(
@@ -51,6 +63,25 @@ def main() -> int:
     print("Config (no secrets):", settings.safe_summary())
     if args.cycles is None:
         print("Running continuously until Ctrl+C (pass --cycles N to limit).")
+    tunnel = None
+    if args.with_tunnel:
+        from fo_scanner.tunnel.cli import start_background
+        from fo_scanner.tunnel.credentials import build_config
+        from fo_scanner.tunnel.errors import TunnelError
+
+        try:
+            tunnel_cfg = build_config()
+            if tunnel_cfg.local_port != settings.db_port:
+                print(
+                    f"ERROR: tunnel local port {tunnel_cfg.local_port} (TUNNEL_LOCAL_PORT) != DB_PORT "
+                    f"{settings.db_port}; the recorder would not use the tunnel. Fix .env."
+                )
+                return 2
+            tunnel = start_background(trust_new_host=args.trust_new_host)
+        except TunnelError as exc:
+            print(f"ERROR: could not start SSH tunnel: {exc}")
+            return 2
+        print("SSH tunnel is up:", tunnel_cfg.describe())
     ensure_schema(settings)
 
     recorder = ChainRecorder(
@@ -62,6 +93,9 @@ def main() -> int:
         recorder.run_loop(cycles=args.cycles)
     except KeyboardInterrupt:
         logging.getLogger(__name__).info("Stopped by user (Ctrl+C).")
+    finally:
+        if tunnel is not None:
+            tunnel.stop()
     return 0
 
 

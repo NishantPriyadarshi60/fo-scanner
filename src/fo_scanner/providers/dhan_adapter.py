@@ -11,6 +11,16 @@ from typing import Any
 from dhanhq import DhanContext, dhanhq
 
 from fo_scanner.config import Settings, get_settings
+from fo_scanner.providers.dhan_history import (
+    INTRADAY_MAX_DAYS,
+    ROLLING_FIELDS,
+    MinuteBar,
+    ParseResult,
+    parse_intraday_bars,
+    parse_rolling_option,
+    parse_strike_label,
+    validate_interval,
+)
 from fo_scanner.providers.readonly_client import ReadOnlyDhanClient
 
 
@@ -127,7 +137,7 @@ def _raise_if_provider_error(resp: dict[str, Any]) -> None:
     combined = " ".join(texts).upper()
     detail = texts[0] if texts else ""
     tokens = set(re.findall(r"[A-Z0-9]+(?:-[A-Z0-9]+)*", combined)) | set(codes)
-    if "RL001" in tokens or "RATE LIMIT" in combined:
+    if tokens & {"RL001", "DH-904"} or "RATE LIMIT" in combined:
         raise DhanRateLimitError(f"Dhan rate limited: {detail or 'RL001'}")
     if tokens & {"DH-901", "807"} or any(
         phrase in combined
@@ -216,6 +226,9 @@ class DhanAdapter:
         # Never expose the raw SDK client on this object.
         self.__client = ReadOnlyDhanClient(dhanhq(ctx))
         self.limiter = RateLimiter(self.settings.chain_min_interval_sec)
+        # History (Data API: 5 req/s documented) — separate, conservative spacing so
+        # probes never eat into the option-chain budget's timing.
+        self.history_limiter = RateLimiter(1.0)
 
     @staticmethod
     def _unwrap_payload(resp: dict[str, Any]) -> Any:
@@ -288,3 +301,89 @@ class DhanAdapter:
             oi_obs_at=None,
             greeks_obs_at=None,
         )
+
+    # ---- read-only history (Stage A dev data) --------------------------------
+    def futures_intraday_minutes(
+        self,
+        security_id: int | str,
+        from_date: date,
+        to_date: date,
+        *,
+        interval: int = 1,
+        exchange_segment: str = "NSE_FNO",
+        instrument: str = "FUTIDX",
+        oi: bool = True,
+    ) -> tuple[ParseResult, dict[str, Any]]:
+        """1-min (or 5/15/25/60) candles + OI via `intraday_minute_data` (POST /charts/intraday).
+
+        Docs: ≤90 days per call; only *active* contracts (pass the futures security id
+        from the instrument master). Returns (parsed bars, raw response).
+        """
+        interval = validate_interval(interval)
+        if to_date < from_date:
+            raise ValueError("to_date must be on/after from_date")
+        if (to_date - from_date).days > INTRADAY_MAX_DAYS:
+            raise ValueError(f"intraday history allows at most {INTRADAY_MAX_DAYS} days per call")
+        self.history_limiter.wait()
+        resp = self.__client.intraday_minute_data(
+            security_id=str(security_id),
+            exchange_segment=exchange_segment,
+            instrument_type=instrument,
+            from_date=from_date.isoformat(),
+            to_date=to_date.isoformat(),
+            interval=interval,
+            oi=oi,
+        )
+        return parse_intraday_bars(self._unwrap_payload(resp)), resp
+
+    def expired_options(
+        self,
+        underlying: UnderlyingSpec,
+        from_date: date,
+        to_date: date,
+        *,
+        strike: str = "ATM",
+        option_type: str = "CALL",
+        expiry_flag: str = "WEEK",
+        expiry_code: int = 1,
+        interval: int = 1,
+        required_data: tuple[str, ...] = ROLLING_FIELDS,
+        exchange_segment: str = "NSE_FNO",
+        instrument: str = "OPTIDX",
+    ) -> tuple[ParseResult, dict[str, Any]]:
+        """Expired/rolling options history via `expired_options_data` (POST /charts/rollingoption).
+
+        `strike` is a label (ATM, ATM±N; docs: ±10 for index near expiry, ±3 otherwise);
+        the real strike comes back per bar. Docs: expiryCode 1=near, 2=next, 3=far.
+        """
+        interval = validate_interval(interval)
+        offset = parse_strike_label(strike)
+        if abs(offset) > 10:
+            raise ValueError("strike offset beyond ATM±10 is not offered by Dhan")
+        option_type = option_type.upper()
+        if option_type not in ("CALL", "PUT"):
+            raise ValueError("option_type must be CALL or PUT")
+        if expiry_flag not in ("WEEK", "MONTH"):
+            raise ValueError("expiry_flag must be WEEK or MONTH")
+        if int(expiry_code) not in (1, 2, 3):
+            raise ValueError("expiry_code must be 1 (near), 2 (next) or 3 (far)")
+        bad = [f for f in required_data if f not in ROLLING_FIELDS]
+        if bad:
+            raise ValueError(f"unknown required_data fields: {bad}")
+        if to_date < from_date:
+            raise ValueError("to_date must be on/after from_date")
+        self.history_limiter.wait()
+        resp = self.__client.expired_options_data(
+            security_id=str(underlying.security_id),
+            exchange_segment=exchange_segment,
+            instrument_type=instrument,
+            expiry_flag=expiry_flag,
+            expiry_code=int(expiry_code),
+            strike=strike.upper(),
+            drv_option_type=option_type,
+            required_data=list(required_data),
+            from_date=from_date.isoformat(),
+            to_date=to_date.isoformat(),
+            interval=interval,
+        )
+        return parse_rolling_option(self._unwrap_payload(resp), label=strike.upper()), resp

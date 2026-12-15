@@ -34,3 +34,7 @@ Thumbs.db
 htmlcov/
 .mypy_cache/
 .ruff_cache/
+
+# local backups and runtime status
+*.bak-*
+data/tunnel_status.json

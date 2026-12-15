@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F&amp;O Scanner — Dashboard</title>
+<style>
+:root{--bg:#0f1419;--panel:#171e26;--line:#26313d;--text:#d8e0e8;--muted:#8796a5;--accent:#4aa3ff;
+--lb:#22c55e;--sb:#ef4444;--sc:#38bdf8;--lu:#f59e0b;--nc:#4b5563;--ub:#2b3440;--ok:#22c55e;--warn:#f59e0b;--alert:#ef4444}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);background:#121920;position:sticky;top:0;z-index:5}
+h1{font-size:15px;margin:0 8px 0 0}h2{font-size:13px;margin:0 0 8px;color:#b9c6d3;text-transform:uppercase;letter-spacing:.04em}
+select,input,button{background:#1d2630;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}
+button{cursor:pointer}button.on{background:var(--accent);border-color:var(--accent);color:#04121f}
+.seg{display:inline-flex;gap:2px}.seg button{border-radius:0}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#26313d;color:var(--muted)}
+.pill.demo{background:#3b2f0b;color:#fbbf24}.pill.pg{background:#0b2e1f;color:#4ade80}
+.pill.ok{background:#0b2e1f;color:#4ade80}.pill.warn{background:#3b2f0b;color:#fbbf24}.pill.alert{background:#3b0b0b;color:#f87171}
+main{padding:14px 16px;display:grid;gap:14px;grid-template-columns:repeat(12,1fr)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+.c12{grid-column:span 12}.c8{grid-column:span 8}.c6{grid-column:span 6}.c4{grid-column:span 4}
+@media(max-width:1100px){.c8,.c6,.c4{grid-column:span 12}}
+.muted{color:var(--muted)}.small{font-size:11px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.cards{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}@media(max-width:900px){.cards{grid-template-columns:repeat(3,1fr)}}
+.card{border:1px solid var(--line);border-radius:8px;padding:8px;border-top:3px solid var(--c,#4b5563)}
+.card .n{font-size:22px;font-weight:700}.card .lbl{font-size:11px;color:var(--muted)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px}.kv b{font-weight:600}
+table{border-collapse:collapse;width:100%}td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right}th{color:var(--muted);font-weight:500}td:first-child,th:first-child{text-align:left}
+.legend span{display:inline-flex;align-items:center;gap:4px;margin-right:10px;font-size:11px;color:var(--muted)}.legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+svg text{fill:var(--muted);font-size:10px}.err{color:#f87171}.big{font-size:20px;font-weight:700}
+ul.reasons{margin:6px 0 0;padding-left:18px}ul.reasons li.alert{color:#f87171}ul.reasons li.warn{color:#fbbf24}
+.qc-label{border:1px dashed #475569;border-radius:6px;padding:4px 8px;font-size:11px;color:#94a3b8}
+</style>
+</head>
+<body>
+<header>
+  <h1>F&amp;O Scanner</h1>
+  <span id="mode" class="pill">…</span>
+  <label>Underlying <select id="underlying"></select></label>
+  <label>Expiry <select id="expiry"></select></label>
+  <div class="seg" id="windows"></div>
+  <label>ATM ± <input id="band" type="number" min="2" max="40" value="10" style="width:56px"></label>
+  <label><input id="auto" type="checkbox" checked> Auto-refresh 15s</label>
+  <button id="refresh">Refresh</button>
+  <span id="status" class="muted small"></span>
+</header>
+<main>
+  <section class="panel c12">
+    <div class="row" style="justify-content:space-between"><h2>Strike counts per state</h2><span id="winnote" class="muted small"></span></div>
+    <div class="cards" id="cards"></div>
+    <div class="muted small" style="margin-top:6px">Full chain (CE / PE split). Labels are conventional price–OI interpretations of option LTP vs OI — descriptive positioning, not direction.</div>
+  </section>
+
+  <section class="panel c8">
+    <div class="row" style="justify-content:space-between"><h2>Per-strike buildup (ΔOI, CE ← strike → PE)</h2><div class="legend" id="legend"></div></div>
+    <div id="bars"></div>
+  </section>
+
+  <section class="panel c4">
+    <h2>OI walls &amp; PCR</h2>
+    <div id="walls"></div>
+    <div style="margin-top:10px" class="kv" id="pcr"></div>
+  </section>
+
+  <section class="panel c6">
+    <div class="row" style="justify-content:space-between"><h2>Max pain drift</h2><span id="mpbadge"></span></div>
+    <div id="mpchart"></div>
+    <div id="mpsum" class="muted small"></div>
+  </section>
+
+  <section class="panel c6">
+    <div class="row" style="justify-content:space-between"><h2>ATM straddle</h2><span id="stbadge" class="muted small"></span></div>
+    <div id="stchart"></div>
+    <div id="stsum" class="kv small"></div>
+  </section>
+
+  <section class="panel c6">
+    <h2>Straddle IV (avg of ATM CE/PE IV)</h2>
+    <div id="ivchart"></div>
+  </section>
+
+  <section class="panel c6">
+    <h2>Expected-move band (anchor ± straddle)</h2>
+    <div id="bandchart"></div>
+    <div class="muted small">Market-implied range to expiry from the ATM straddle; anchor = synthetic F (fallback spot). Not a forecast.</div>
+  </section>
+
+  <section class="panel c12">
+    <div class="row" style="justify-content:space-between">
+      <h2>Recorder data check — synthetic basis QC</h2>
+      <span class="qc-label">Data-quality check of the recorder — NOT a trading signal</span>
+    </div>
+    <div class="row" style="align-items:flex-start;gap:24px">
+      <div style="min-width:260px">
+        <div id="qcbadge" class="big"></div>
+        <div id="qckv" class="kv small" style="margin-top:6px"></div>
+        <ul id="qcreasons" class="reasons small"></ul>
+      </div>
+      <div style="flex:1;min-width:300px"><div id="qcchart"></div><div class="muted small">Basis = synthetic F − spot, with rolling median; red dots = jumps vs rolling median; grey = spot stale.</div></div>
+    </div>
+  </section>
+</main>
+<script>
+"use strict";
+const STATES=[["long_buildup","Long buildup","var(--lb)"],["short_buildup","Short buildup","var(--sb)"],["short_covering","Short covering","var(--sc)"],["long_unwinding","Long unwinding","var(--lu)"],["no_significant_change","No sig. change","var(--nc)"],["undefined_baseline","Undefined baseline","var(--ub)"]];
+const COLOR=Object.fromEntries(STATES.map(s=>[s[0],s[2]]));
+const $=id=>document.getElementById(id);
+const st={meta:null,underlying:null,expiry:null,window:"30m",timer:null};
+const fmt=(v,d=2)=>v==null||Number.isNaN(v)?"—":Number(v).toLocaleString("en-IN",{maximumFractionDigits:d,minimumFractionDigits:0});
+const sgn=(v,d=2)=>v==null?"—":(v>0?"+":"")+fmt(v,d);
+const hhmm=iso=>iso?iso.substring(11,16):"";
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const NS="http://www.w3.org/2000/svg";
+
+async function api(path,params){
+  const u=new URL(path,location.origin);Object.entries(params||{}).forEach(([k,v])=>v!=null&&u.searchParams.set(k,v));
+  const r=await fetch(u);const j=await r.json();if(!r.ok)throw new Error(j.message||j.error||r.status);return j;
+}
+
+function lineChart(el,series,opts={}){
+  const W=el.clientWidth||600,H=opts.height||200,P={l:56,r:10,t:10,b:22};
+  let xs=[],ys=[];
+  series.forEach(s=>s.points.forEach(p=>{if(p[1]!=null){xs.push(p[0]);ys.push(p[1]);}}));
+  (opts.area||[]).forEach(a=>a.points.forEach(p=>{if(p[1]!=null&&p[2]!=null){xs.push(p[0]);ys.push(p[1],p[2]);}}));
+  if(!xs.length){el.innerHTML='<div class="muted small" style="padding:30px 0;text-align:center">No data in window</div>';return;}
+  let x0=Math.min(...xs),x1=Math.max(...xs);if(x0===x1){x0-=60000;x1+=60000;}
+  let y0=Math.min(...ys),y1=Math.max(...ys);if(y0===y1){y0-=1;y1+=1;}const pad=(y1-y0)*0.08;y0-=pad;y1+=pad;
+  const X=x=>P.l+(x-x0)/(x1-x0)*(W-P.l-P.r),Y=y=>H-P.b-(y-y0)/(y1-y0)*(H-P.t-P.b);
+  const svg=document.createElementNS(NS,"svg");svg.setAttribute("width",W);svg.setAttribute("height",H);
+  const add=(tag,attrs,text)=>{const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(text!=null)e.textContent=text;svg.appendChild(e);return e;};
+  for(let i=0;i<=4;i++){const v=y0+(y1-y0)*i/4,y=Y(v);add("line",{x1:P.l,x2:W-P.r,y1:y,y2:y,stroke:"#26313d"});add("text",{x:P.l-4,y:y+3,"text-anchor":"end"},fmt(v,Math.abs(y1-y0)<10?2:0));}
+  const labels=opts.labels||[];for(let i=0;i<=4;i++){const t=x0+(x1-x0)*i/4;const near=labels.length?labels.reduce((a,b)=>Math.abs(b[0]-t)<Math.abs(a[0]-t)?b:a):null;add("text",{x:X(t),y:H-6,"text-anchor":"middle"},near?near[1]:"");}
+  (opts.area||[]).forEach(a=>{const pts=a.points.filter(p=>p[1]!=null&&p[2]!=null);if(!pts.length)return;
+    const d="M"+pts.map(p=>X(p[0])+","+Y(p[2])).join("L")+"L"+pts.slice().reverse().map(p=>X(p[0])+","+Y(p[1])).join("L")+"Z";add("path",{d,fill:a.color,opacity:.18});});
+  series.forEach(s=>{let d="",pen=false,prev=null;s.points.forEach(p=>{if(p[1]==null){pen=false;return;}
+      const x=X(p[0]),y=Y(p[1]);if(!pen){d+=`M${x},${y}`;pen=true;}else if(s.step){d+=`L${x},${Y(prev)}L${x},${y}`;}else d+=`L${x},${y}`;prev=p[1];});
+    add("path",{d,fill:"none",stroke:s.color,"stroke-width":s.width||1.6,"stroke-dasharray":s.dash||""});
+    (s.markers||[]).forEach(m=>add("circle",{cx:X(m[0]),cy:Y(m[1]),r:3.5,fill:m[2]||"#ef4444"}));});
+  const lg=series.filter(s=>s.name).map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("");
+  el.innerHTML=`<div class="legend">${lg}</div>`;el.appendChild(svg);
+}
+const tms=iso=>Date.parse(iso);
+const lbls=rows=>rows.map(r=>[tms(r.received_at),hhmm(r.received_at)]);
+
+function renderCards(b){
+  const c=b.counts;if(!c){$("cards").innerHTML='<div class="muted">No data</div>';return;}
+  $("cards").innerHTML=STATES.map(([k,l,col])=>`<div class="card" style="--c:${col}"><div class="lbl">${l}</div><div class="n">${c.total[k]}</div><div class="small muted">CE ${c.CE[k]} · PE ${c.PE[k]}${b.band_counts?` · ±${b.band}: ${b.band_counts.total[k]}`:""}</div></div>`).join("");
+  $("legend").innerHTML=STATES.map(([k,l,col])=>`<span><i style="background:${col}"></i>${l}</span>`).join("");
+}
+function renderBars(b){
+  const el=$("bars");const rows=b.rows||[];if(!rows.length){el.innerHTML='<div class="muted">No data</div>';return;}
+  const by={};rows.forEach(r=>{(by[r.strike]=by[r.strike]||{})[r.side]=r;});
+  const strikes=Object.keys(by).map(Number).sort((a,b)=>b-a);
+  const maxAbs=Math.max(1,...rows.map(r=>Math.abs(r.oi_delta||0)));
+  const W=el.clientWidth||700,rh=16,H=strikes.length*rh+20,mid=W/2,half=Math.max(40,mid-100);
+  const svg=document.createElementNS(NS,"svg");svg.setAttribute("width",W);svg.setAttribute("height",H);
+  const add=(tag,attrs,text)=>{const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(text!=null)e.textContent=text;svg.appendChild(e);return e;};
+  add("text",{x:mid-50,y:11,"text-anchor":"end"},"CE ΔOI");add("text",{x:mid+50,y:11},"PE ΔOI");
+  strikes.forEach((k,i)=>{const y=18+i*rh;const atm=b.atm_strike!=null&&Math.abs(k-b.atm_strike)<1e-6;
+    if(atm)add("rect",{x:0,y:y-1,width:W,height:rh,fill:"#1f2a36"});
+    add("text",{x:mid,y:y+11,"text-anchor":"middle",style:atm?"fill:#e2e8f0;font-weight:700":""},fmt(k,0));
+    ["CE","PE"].forEach(side=>{const r=by[k][side];if(!r)return;const len=Math.abs(r.oi_delta||0)/maxAbs*half;
+      const x=side==="CE"?mid-36-len:mid+36;const rect=add("rect",{x,y:y+2,width:Math.max(len,1.5),height:rh-5,rx:2,fill:COLOR[r.state]||"#4b5563",opacity:(r.oi_delta||0)<0?.6:1});
+      const t=document.createElementNS(NS,"title");t.textContent=`${side} ${k}: ${r.state.replace(/_/g," ")}\nprice ${fmt(r.price_prev)} → ${fmt(r.price_now)} (${sgn(r.price_pct)}%)\nOI ${fmt(r.oi_prev,0)} → ${fmt(r.oi_now,0)} (${sgn(r.oi_delta,0)}, ${sgn(r.oi_pct)}%)`;rect.appendChild(t);
+      add("text",{x:side==="CE"?x-3:x+Math.max(len,1.5)+3,y:y+11,"text-anchor":side==="CE"?"end":"start"},r.oi_delta==null?"n/a":sgn(r.oi_delta,0));});});
+  el.innerHTML="";el.appendChild(svg);
+  const n=document.createElement("div");n.className="muted small";n.textContent="Bar length = |ΔOI| over the window; faded = OI fell. Hover for price/OI details. Highlighted row = ATM.";el.appendChild(n);
+}
+function renderOI(o){
+  const w=o.walls||{CE:[],PE:[]};const max=Math.max(3,w.CE.length,w.PE.length);let h='<table><tr><th>#</th><th>CE wall</th><th>CE OI</th><th>PE wall</th><th>PE OI</th></tr>';
+  for(let i=0;i<Math.min(max,3);i++){const c=w.CE[i]||{},p=w.PE[i]||{};h+=`<tr><td>${i+1}</td><td>${fmt(c.strike,0)}</td><td>${fmt(c.oi,0)}</td><td>${fmt(p.strike,0)}</td><td>${fmt(p.oi,0)}</td></tr>`;}
+  $("walls").innerHTML=h+"</table>";
+  $("pcr").innerHTML=`<span class="muted">PCR (full chain)</span><b>${fmt(o.pcr_full,3)}</b><span class="muted">PCR change (window)</span><b>${sgn(o.pcr_change,3)}</b><span class="muted">Spot</span><b>${fmt(o.latest_underlying_ltp)}</b><span class="muted">Synthetic F</span><b>${fmt(o.latest_synthetic_f)}</b>`;
+  const mp=o.max_pain||{series:[],summary:{}};const s=mp.summary||{};
+  $("mpbadge").innerHTML=s.current==null?'<span class="pill">max pain n/a</span>':`<span class="pill ${s.drift>0?"ok":s.drift<0?"alert":""}">Max pain ${fmt(s.current,0)} · drift ${sgn(s.drift,0)}</span>`;
+  const ser=mp.series||[];
+  lineChart($("mpchart"),[
+    {name:"Max pain",color:"#a78bfa",step:true,width:2,points:ser.map(r=>[tms(r.received_at),r.max_pain_strike])},
+    {name:"Spot",color:"#94a3b8",points:ser.map(r=>[tms(r.received_at),r.underlying_ltp])},
+    {name:"Synthetic F",color:"#4aa3ff",dash:"4 3",points:ser.map(r=>[tms(r.received_at),r.synthetic_f])}],{labels:lbls(ser)});
+  $("mpsum").textContent=`start ${fmt(s.start,0)} → current ${fmt(s.current,0)} · range ${fmt(s.min,0)}–${fmt(s.max,0)} · shifts ${s.shift_count??0} · tied ${s.tied_points??0} · missing ${s.missing_points??0}`;
+}
+function renderStraddle(sd){
+  const ser=sd.series||[],L=(sd.summary||{}).latest,lb=lbls(ser);
+  lineChart($("stchart"),[{name:"Straddle (CE+PE)",color:"#f472b6",width:2,points:ser.map(r=>[tms(r.received_at),r.straddle])}],{labels:lb});
+  lineChart($("ivchart"),[{name:"Straddle IV %",color:"#facc15",width:2,points:ser.map(r=>[tms(r.received_at),r.straddle_iv])},
+    {name:"CE IV",color:"#22c55e",dash:"3 3",width:1,points:ser.map(r=>[tms(r.received_at),r.ce_iv])},{name:"PE IV",color:"#ef4444",dash:"3 3",width:1,points:ser.map(r=>[tms(r.received_at),r.pe_iv])}],{labels:lb});
+  lineChart($("bandchart"),[{name:"Anchor",color:"#4aa3ff",width:2,points:ser.map(r=>[tms(r.received_at),r.anchor])},
+    {name:"Upper",color:"#f472b6",dash:"4 3",width:1,points:ser.map(r=>[tms(r.received_at),r.band_upper])},{name:"Lower",color:"#f472b6",dash:"4 3",width:1,points:ser.map(r=>[tms(r.received_at),r.band_lower])}],
+    {labels:lb,area:[{color:"#f472b6",points:ser.map(r=>[tms(r.received_at),r.band_lower,r.band_upper])}]});
+  if(!L){$("stsum").innerHTML='<span class="muted">No valid straddle</span><span></span>';$("stbadge").textContent="";return;}
+  const s=sd.summary;
+  $("stbadge").textContent=`ATM ${fmt(L.atm_strike,0)} (${L.atm_source.replace(/_/g," ")})`;
+  $("stsum").innerHTML=`<span class="muted">CE / PE</span><b>${fmt(L.ce_price)} (${L.ce_source}) / ${fmt(L.pe_price)} (${L.pe_source})</b>
+  <span class="muted">Straddle</span><b>${fmt(L.straddle)} · window Δ ${sgn(s.straddle_change)} (${sgn(s.straddle_change_pct)}%)</b>
+  <span class="muted">Straddle IV</span><b>${fmt(L.straddle_iv)}% (${L.iv_legs} leg${L.iv_legs===1?"":"s"}) · Δ ${sgn(s.straddle_iv_change)}</b>
+  <span class="muted">Band</span><b>${fmt(L.band_lower)} – ${fmt(L.band_upper)} (±${fmt(L.band_pct)}% of ${L.anchor_source.replace("_"," ")})</b>`;
+}
+function renderQC(q){
+  const status=q.status||"ok";$("qcbadge").innerHTML=`<span class="pill ${status}" style="font-size:14px">${status.toUpperCase()}</span>`;
+  const L=q.latest||{},S=q.stats||{};
+  $("qckv").innerHTML=`<span class="muted">Basis (F − spot)</span><b>${sgn(L.basis)} pts (${sgn(L.basis_pct,3)}%)</b>
+  <span class="muted">Annualised</span><b>${sgn(S.annualised_basis_pct,2)}% · ${fmt(S.days_to_expiry,2)} d to expiry</b>
+  <span class="muted">Spot stale</span><b>${L.spot_stale?"YES":"no"}</b><span class="muted">Synthetic F missing</span><b>${S.missing_synthetic_f??0} / ${S.points??0}</b>
+  <span class="muted">Anomalies (jumps)</span><b>${S.anomalies??0}</b><span class="muted">Basis range</span><b>${fmt(S.basis_min)} – ${fmt(S.basis_max)}</b>`;
+  const rs=q.reasons||[];$("qcreasons").innerHTML=rs.length?rs.map(r=>`<li class="${r.level}">${esc(r.message)}</li>`).join(""):'<li class="muted">No data-quality issues detected.</li>';
+  const ser=q.series||[];
+  lineChart($("qcchart"),[{name:"Basis",color:"#4aa3ff",width:1.8,points:ser.map(r=>[tms(r.received_at),r.basis]),
+      markers:ser.filter(r=>r.jump||r.spot_stale).map(r=>[tms(r.received_at),r.basis,r.jump?"#ef4444":"#64748b"]).filter(m=>m[1]!=null)},
+    {name:"Rolling median",color:"#94a3b8",dash:"4 3",width:1,points:ser.map(r=>[tms(r.received_at),r.rolling_median])}],{labels:lbls(ser),height:180});
+}
+
+async function loadMeta(){
+  st.meta=await api("/api/meta");
+  $("mode").textContent=st.meta.mode==="demo"?"DEMO DATA":"POSTGRES · READ-ONLY";$("mode").className="pill "+(st.meta.mode==="demo"?"demo":"pg");
+  $("windows").innerHTML=st.meta.windows.map(w=>`<button data-w="${w}" class="${w===st.window?"on":""}">${w}</button>`).join("");
+  $("windows").querySelectorAll("button").forEach(b=>b.onclick=()=>{st.window=b.dataset.w;$("windows").querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));refresh();});
+  const us=st.meta.underlyings;$("underlying").innerHTML=us.map(u=>`<option>${esc(u.underlying)}</option>`).join("");
+  if(!us.length){$("status").textContent="No recorded snapshots in the last 10 days.";return false;}
+  st.underlying=(us.find(u=>u.underlying==="NIFTY")||us[0]).underlying;$("underlying").value=st.underlying;fillExpiries();return true;
+}
+function fillExpiries(){
+  const u=st.meta.underlyings.find(x=>x.underlying===st.underlying);const ex=u?u.expiries:[];
+  $("expiry").innerHTML=ex.map(e=>`<option value="${e.expiry}">${e.expiry} (${e.snapshots})</option>`).join("");st.expiry=ex.length?ex[0].expiry:null;
+}
+async function refresh(){
+  if(!st.underlying||!st.expiry)return;
+  $("status").textContent="Loading…";
+  try{
+    const d=await api("/api/dashboard",{underlying:st.underlying,expiry:st.expiry,window:st.window,band:$("band").value});
+    const b=d.buildup,w=b.window||{};
+    renderCards(b);renderBars(b);renderOI(d.oi);renderStraddle(d.straddle);renderQC(d.basis_qc);
+    $("winnote").innerHTML=b.has_data?`${esc(w.window)}: ${hhmm(w.reference_at)} → ${hhmm(w.latest_at)} IST · ${fmt(w.elapsed_minutes,1)} min${w.partial?' <span class="pill warn">partial</span>':""} <span class="muted">${esc(w.note||"")}</span>${b.in_settlement_window?' <span class="pill warn">settlement window</span>':""}`:"No snapshots for this series.";
+    const age=b.latest_age_seconds;$("status").textContent=`Updated ${new Date().toLocaleTimeString()} · latest snapshot ${hhmm(w.latest_at)} IST`+(age!=null&&st.meta.mode!=="demo"?` (${fmt(age/60,1)} min old)`:"");
+  }catch(e){$("status").innerHTML=`<span class="err">Error: ${esc(e.message)}</span>`;}
+}
+function schedule(){clearInterval(st.timer);if($("auto").checked)st.timer=setInterval(refresh,15000);}
+$("underlying").onchange=e=>{st.underlying=e.target.value;fillExpiries();refresh();};
+$("expiry").onchange=e=>{st.expiry=e.target.value;refresh();};
+$("band").onchange=refresh;$("refresh").onclick=refresh;$("auto").onchange=schedule;
+let rt;window.addEventListener("resize",()=>{clearTimeout(rt);rt=setTimeout(refresh,250);});
+loadMeta().then(ok=>{if(ok)refresh();schedule();}).catch(e=>{$("status").innerHTML=`<span class="err">Error: ${esc(e.message)}</span>`;});
+</script>
+</body>
+</html>

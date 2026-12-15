@@ -31,10 +31,10 @@ Mark `[x]` only when verified. Feature detail: `docs/CIPHER_PRODUCT_MAP.md`.
 
 1. [ ] **Thu 10 Dec:** renew Dhan **access token** before 09:15; full-session soak @ 6s; quality report (`check_rate_status.py`)  
    - JWT ~24h — renew daily. If an **API key/secret** was ever leaked, rotate that (long-lived).  
-2. [ ] **Thu evening:** (a) **1-min Nifty futures** history — OI? timestamp align with snapshots? (b) **OI units** — Dhan `oi` vs NSE **and/or Cipher screen** same minute (c) probe **rollingoption** expired API — days-per-call, OI/IV/strike fields  
+2. [~] **Probes built, need live run with token** (`scripts/probe_futures_1m.py`, `scripts/probe_rolling_option.py --span-test`): (a) **1-min Nifty futures** history — OI? timestamp align with snapshots? (b) **OI units** — Dhan `oi` vs NSE **and/or Cipher screen** same minute (c) probe **rollingoption** expired API — days-per-call, OI/IV/strike fields  
 3. [ ] **This week:** partition plan + `pg_total_relation_size`; **local journal fallback** + error alert  
-4. [ ] **Next:** synth F on snapshots → descriptive panel: buildup windows, full-chain walls, net ΔOI, PCR, max pain drift, **rolling ATM straddle + IV + expected-move band** — **no Bullish/85%**  
-5. [ ] **Soon (parallel):** Stage A **dev** ablation on expired-options history (5m/15m windows; rebuild from per-bar strike; close not bid/ask)  
+4. [~] **Next (dashboard built, needs live check):** `scripts/run_dashboard.py` — synth F on snapshots → descriptive panel: buildup windows, full-chain walls, net ΔOI, PCR, max pain drift, **rolling ATM straddle + IV + expected-move band** — **no Bullish/85%**  
+5. [~] **Pipeline built (demo-verified), needs real history:** `scripts/run_stage_a_ablation.py --input …` — Stage A **dev** ablation on expired-options history (5m/15m windows; rebuild from per-bar strike; close not bid/ask)  
 6. [ ] **Before 25 Dec:** holiday-aware gate (confirm NSE 2026 list; Christmas)  
 7. [ ] **Tue 15 Dec:** live-verify expiry 15:30 cutoff + settlement-window flag (`[~]` until then)  
 
@@ -100,7 +100,7 @@ WebSocket priority: **revisit after Thu evening futures-history result** (may ju
 
 ### 3.2 Streaming / history
 
-- [ ] Thu: 1m futures history OI + timestamp alignment test  
+- [~] 1m futures history OI + timestamp alignment probe (`scripts/probe_futures_1m.py`; live run pending)  
 - [ ] Persist futures (and settlement VWAP) as needed  
 - [ ] WebSocket — priority after Thu test  
 
@@ -128,8 +128,8 @@ WebSocket priority: **revisit after Thu evening futures-history result** (may ju
 ## 5. Ablation
 
 - [x] Spec (`docs/OI_ABLATION_TEST.md` — history = Stage A dev; live = held-out)  
-- [ ] Probe rollingoption live (window length, OI stickiness)  
-- [ ] Stage A on history + placebo  
+- [~] Probe rollingoption (window length, OI stickiness) — code done; live run pending (`scripts/probe_rolling_option.py`)  
+- [~] Stage A on history + placebo — pipeline `fo_scanner/ablation/` done on demo data; run on real saved history  
 - [ ] Stage B only with bid/ask (our recordings)  
 - [ ] ~60 live sessions before promoting OI into **product** direction — not before starting Stage A  
 
