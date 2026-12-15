@@ -41,6 +41,9 @@ LOG_PATH = ROOT / "logs" / "db_fallback.log"
 
 # Replay a bounded batch each cycle so a long outage cannot stall live fetches.
 FLUSH_LIMIT = 8
+# Outside market hours there is no live fetch to protect — drain faster.
+# Each insert still takes seconds over the SSH tunnel; workbook rebuild is skipped.
+OFF_HOURS_FLUSH_LIMIT = 100
 # Rebuild the inspection workbook every N queued snapshots, not on every write.
 EXCEL_REBUILD_EVERY = 25
 EXCEL_MAX_LEG_ROWS = 100_000
@@ -341,7 +344,10 @@ class LocalFallback:
             return
         self._append_log(f"Moved fallback file {path.name} to failed/ ({reason})")
 
-    def _load_records(self) -> list[tuple[Path, dict[str, Any]]]:
+    def _load_records(
+        self, *, limit: int | None = None
+    ) -> list[tuple[Path, dict[str, Any]]]:
+        """Load queue files. If limit is set, stop after that many readable records."""
         if not self.queue_dir.exists():
             return []
         out: list[tuple[Path, dict[str, Any]]] = []
@@ -351,6 +357,8 @@ class LocalFallback:
                 if not isinstance(payload, dict):
                     raise ValueError("fallback JSON is not an object")
                 out.append((path, payload))
+                if limit is not None and len(out) >= limit:
+                    break
             except Exception as exc:
                 log.exception("Could not read fallback file %s", path.name)
                 self._quarantine(path, f"unreadable JSON: {type(exc).__name__}")
@@ -491,19 +499,21 @@ class LocalFallback:
         already_stored: Callable[[OptionChainSnapshot], bool] | None = None,
         *,
         limit: int = FLUSH_LIMIT,
+        refresh_workbook: bool = True,
     ) -> int:
-        """Insert queued snapshots. Returns how many were transferred."""
-        records = self._load_records()
+        """Insert queued snapshots. Returns how many were transferred.
+
+        Set refresh_workbook=False during large off-hours drains: rebuilding the
+        Excel/CSV inspection views re-reads the whole queue and dominates runtime.
+        Workbook views are refreshed when the queue is cleared.
+        """
+        records = self._load_records(limit=limit)
         if not records:
             if self._outage_open and self.pending_count() == 0:
                 self._close_outage(transferred=0)
             return 0
         transferred = 0
-        processed = 0
         for path, rec in records:
-            if processed >= limit:
-                break
-            processed += 1
             try:
                 snap = record_to_snapshot(rec)
             except Exception as exc:
@@ -518,18 +528,25 @@ class LocalFallback:
             except Exception as exc:
                 if is_db_unavailable(exc):
                     log.warning("Fallback flush paused — database still unavailable")
-                    self._rewrite_excel()
-                    self._rewrite_csv_from_queue()
+                    if refresh_workbook:
+                        self._rewrite_excel()
+                        self._rewrite_csv_from_queue()
                     return transferred
                 log.exception("Fallback flush failed for %s", path.name)
                 self._quarantine(path, f"replay error: {type(exc).__name__}")
                 continue
             path.unlink(missing_ok=True)
             transferred += 1
-        self._rewrite_excel()
-        self._rewrite_csv_from_queue()
-        if self.pending_count() == 0 and self._outage_open:
-            self._close_outage(transferred=transferred)
+        remaining = self.pending_count()
+        if remaining == 0:
+            if self._outage_open:
+                self._close_outage(transferred=transferred)
+            elif refresh_workbook:
+                self._rewrite_excel()
+                self._rewrite_csv_from_queue()
+        elif refresh_workbook:
+            self._rewrite_excel()
+            self._rewrite_csv_from_queue()
         return transferred
 
     def _close_outage(self, *, transferred: int) -> None:

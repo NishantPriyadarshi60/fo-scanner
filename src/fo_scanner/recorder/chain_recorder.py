@@ -28,7 +28,12 @@ from fo_scanner.providers.dhan_adapter import (
     DhanRateLimitError,
     UnderlyingSpec,
 )
-from fo_scanner.recorder.fallback import LocalFallback, is_db_unavailable
+from fo_scanner.recorder.fallback import (
+    FLUSH_LIMIT,
+    OFF_HOURS_FLUSH_LIMIT,
+    LocalFallback,
+    is_db_unavailable,
+)
 from fo_scanner.recorder.store import ChainStore
 
 log = logging.getLogger(__name__)
@@ -74,13 +79,18 @@ class ChainRecorder:
         with connect(self.settings) as conn:
             return self.store.snapshot_already_stored(conn, snap)
 
-    def flush_fallback(self) -> int:
+    def flush_fallback(
+        self, *, limit: int = FLUSH_LIMIT, refresh_workbook: bool = True
+    ) -> int:
         fallback = getattr(self, "fallback", None)
         if fallback is None or fallback.pending_count() == 0:
             return 0
         try:
             moved = fallback.flush(
-                self._insert_snapshot, already_stored=self._snapshot_already_stored
+                self._insert_snapshot,
+                already_stored=self._snapshot_already_stored,
+                limit=limit,
+                refresh_workbook=refresh_workbook,
             )
         except Exception as exc:
             if is_db_unavailable(exc):
@@ -91,6 +101,37 @@ class ChainRecorder:
         if moved:
             log.info("Transferred %s fallback snapshot(s) into the database", moved)
         return moved
+
+    def _drain_fallback_while_idle(self) -> bool:
+        """Flush queued snapshots when live capture is paused.
+
+        Outside market hours the old loop only slept, so a recovered tunnel
+        never emptied the local queue until the next session. Returns True when
+        there is still work left (caller should keep draining).
+        """
+        fallback = getattr(self, "fallback", None)
+        if fallback is None or fallback.pending_count() == 0:
+            return False
+        pending_before = fallback.pending_count()
+        log.info(
+            "Outside live capture — draining %s queued fallback snapshot(s)",
+            pending_before,
+        )
+        # Skip Excel rebuild while draining: re-reading hundreds of full-chain
+        # JSON files after every batch is what made overnight flush crawl.
+        moved = self.flush_fallback(
+            limit=OFF_HOURS_FLUSH_LIMIT, refresh_workbook=False
+        )
+        remaining = fallback.pending_count()
+        if remaining == 0:
+            log.info("Fallback queue cleared")
+            return False
+        if moved == 0:
+            # DB still down or every file failed — back off.
+            time.sleep(30)
+            return True
+        # Keep draining without waiting a full minute between batches.
+        return True
 
     def resolve_targets(self) -> list[ChainTarget]:
         underlyings = [NIFTY]
@@ -210,6 +251,8 @@ class ChainRecorder:
                 now = now_ist()
                 if self.settings.recorder_respect_market_hours:
                     if is_nse_fo_holiday(now.date()):
+                        if self._drain_fallback_while_idle():
+                            continue
                         if not holiday_calendar_known(now.year):
                             # Unknown calendar year: fail closed, but warn once per day.
                             if self._unknown_calendar_warned_on != now.date():
@@ -227,6 +270,8 @@ class ChainRecorder:
                         time.sleep(300)
                         continue
                     if not market_session_open(now):
+                        if self._drain_fallback_while_idle():
+                            continue
                         log.warning(
                             "Outside F&O session (Mon–Fri 09:15–15:45 IST). Sleeping 60s. "
                             "Pass overnight only if you set recorder_respect_market_hours=false."

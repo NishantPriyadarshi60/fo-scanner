@@ -145,3 +145,35 @@ def test_startup_resolve_errors_do_not_escape_run_loop(monkeypatch, exc, expecte
     monkeypatch.setattr(rec, "resolve_targets", bad_resolve)
     sleeps = _run(monkeypatch, rec, 2)
     assert sleeps == expected_sleep
+
+
+def test_outside_hours_drains_fallback_instead_of_only_sleeping(monkeypatch):
+    rec = _recorder(monkeypatch)
+    rec.settings.recorder_respect_market_hours = True
+    calls = {"n": 0}
+    state = {"pending": 2}
+
+    class FakeFallback:
+        def pending_count(self):
+            return state["pending"]
+
+    rec.fallback = FakeFallback()
+
+    def fake_flush(*, limit=8, refresh_workbook=True):
+        calls["n"] += 1
+        assert limit == cr.OFF_HOURS_FLUSH_LIMIT
+        assert refresh_workbook is False
+        state["pending"] = max(0, state["pending"] - 1)
+        return 1
+
+    monkeypatch.setattr(rec, "flush_fallback", fake_flush)
+    # After session close.
+    monkeypatch.setattr(cr, "now_ist", lambda: datetime(2026, 12, 15, 16, 0, tzinfo=IST))
+    monkeypatch.setattr(cr, "is_nse_fo_holiday", lambda d=None: False)
+    monkeypatch.setattr(cr, "market_session_open", lambda now=None: False)
+
+    sleeps = _run(monkeypatch, rec, 2)
+    assert calls["n"] == 2
+    # Drain batches no longer sleep between themselves; once the queue is empty
+    # the loop falls through to the normal outside-hours sleep.
+    assert sleeps == [60.0, 60.0]
