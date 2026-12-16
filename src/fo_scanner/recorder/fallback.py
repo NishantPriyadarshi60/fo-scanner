@@ -69,6 +69,8 @@ _CONNECTION_NEEDLES = (
     "connection timed out",
     "server closed the connection",
     "connection reset",
+    "could not receive data",
+    "software caused connection abort",
     "ssl connection has been closed",
     "the database system is",
     "connection already closed",

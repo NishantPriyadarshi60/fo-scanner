@@ -49,7 +49,16 @@ def _fallback(tmp_path: Path) -> LocalFallback:
 
 def test_connection_refused_is_db_unavailable():
     err = OperationalError("connect", {}, Exception("connection refused"))
+    abort = OperationalError(
+        "connect",
+        {},
+        Exception(
+            "connection to server at \"127.0.0.1\", port 15432 failed: "
+            "could not receive data from server: Software caused connection abort (0x00002745/10053)"
+        ),
+    )
     assert is_db_unavailable(err) is True
+    assert is_db_unavailable(abort) is True
     assert is_db_unavailable(ValueError("bad strike")) is False
 
 
