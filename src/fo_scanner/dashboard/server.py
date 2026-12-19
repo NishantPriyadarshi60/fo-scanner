@@ -24,6 +24,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 from fo_scanner.insights.service import InsightsError, InsightsService
+from fo_scanner.personal.diary import DiaryError, day_recap, personal_report
 
 log = logging.getLogger("fo_scanner.dashboard")
 
@@ -82,6 +83,18 @@ def make_handler(service: InsightsService) -> type[BaseHTTPRequestHandler]:
         vals = params.get(name)
         return vals[0] if vals else None
 
+    def _personal(params: dict) -> Any:
+        try:
+            return personal_report(view=q(params, "view"), anchor=q(params, "anchor"))
+        except DiaryError as exc:
+            raise InsightsError(str(exc)) from None
+
+    def _personal_day(params: dict) -> Any:
+        try:
+            return day_recap(day=q(params, "date"))
+        except DiaryError as exc:
+            raise InsightsError(str(exc)) from None
+
     routes: dict[str, Callable[[dict], Any]] = {
         "/api/health": lambda p: {"ok": True, "mode": service.source.mode, "read_only": True},
         "/api/meta": lambda p: service.meta(),
@@ -90,6 +103,9 @@ def make_handler(service: InsightsService) -> type[BaseHTTPRequestHandler]:
         "/api/straddle": lambda p: service.straddle(q(p, "underlying"), q(p, "expiry"), q(p, "window")),
         "/api/basis-qc": lambda p: service.basis_qc(q(p, "underlying"), q(p, "expiry"), q(p, "window")),
         "/api/dashboard": lambda p: service.dashboard(q(p, "underlying"), q(p, "expiry"), q(p, "window"), q(p, "band")),
+        "/api/gex-orderflow": lambda p: service.gex_orderflow(q(p, "underlying"), q(p, "expiry"), q(p, "band")),
+        "/api/personal": _personal,
+        "/api/personal/day": _personal_day,
     }
 
     class Handler(BaseHTTPRequestHandler):

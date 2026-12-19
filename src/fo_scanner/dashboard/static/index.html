@@ -7,19 +7,34 @@
 <style>
 :root{--bg:#0f1419;--panel:#171e26;--line:#26313d;--text:#d8e0e8;--muted:#8796a5;--accent:#4aa3ff;
 --lb:#22c55e;--sb:#ef4444;--sc:#38bdf8;--lu:#f59e0b;--nc:#4b5563;--ub:#2b3440;--ok:#22c55e;--warn:#f59e0b;--alert:#ef4444}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;min-height:100vh}
+.sidebar{flex:0 0 220px;width:220px;background:#121920;border-right:1px solid var(--line);padding:16px 12px;position:sticky;top:0;height:100vh}
+.sidebar .brand{font-size:12px;font-weight:650;letter-spacing:.04em;color:var(--muted);text-transform:uppercase;margin:0 0 14px}
+.sidebar nav{display:flex;flex-direction:column;gap:4px}
+.sidebar a{display:block;padding:8px 10px;border-radius:8px;color:var(--text);text-decoration:none;font-weight:650;background:#1d2630;border:1px solid var(--line)}
+.sidebar a[aria-current="page"]{border-color:var(--accent);background:#1a2836}
+.shell{flex:1;min-width:0}
 header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);background:#121920;position:sticky;top:0;z-index:5}
-h1{font-size:15px;margin:0 8px 0 0}h2{font-size:13px;margin:0 0 8px;color:#b9c6d3;text-transform:uppercase;letter-spacing:.04em}
+h2{font-size:13px;margin:0 0 8px;color:#b9c6d3;text-transform:uppercase;letter-spacing:.04em}
+@media(max-width:720px){body{flex-direction:column}.sidebar{width:100%;flex-basis:auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px}.sidebar .brand{margin:0 0 8px}.sidebar nav{flex-direction:row}}
 select,input,button{background:#1d2630;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}
 button{cursor:pointer}button.on{background:var(--accent);border-color:var(--accent);color:#04121f}
 .seg{display:inline-flex;gap:2px}.seg button{border-radius:0}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
 .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#26313d;color:var(--muted)}
 .pill.demo{background:#3b2f0b;color:#fbbf24}.pill.pg{background:#0b2e1f;color:#4ade80}
 .pill.ok{background:#0b2e1f;color:#4ade80}.pill.warn{background:#3b2f0b;color:#fbbf24}.pill.alert{background:#3b0b0b;color:#f87171}
+.pill.long{background:#0b2e1f;color:#4ade80}.pill.short{background:#3b0b0b;color:#f87171}
 main{padding:14px 16px;display:grid;gap:14px;grid-template-columns:repeat(12,1fr)}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
-.c12{grid-column:span 12}.c8{grid-column:span 8}.c6{grid-column:span 6}.c4{grid-column:span 4}
-@media(max-width:1100px){.c8,.c6,.c4{grid-column:span 12}}
+.c12{grid-column:span 12}.c8{grid-column:span 8}.c7{grid-column:span 7}.c6{grid-column:span 6}.c5{grid-column:span 5}.c4{grid-column:span 4}
+@media(max-width:1100px){.c8,.c7,.c6,.c5,.c4{grid-column:span 12}}
+.strip{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}@media(max-width:1050px){.strip{grid-template-columns:repeat(3,1fr)}}
+.metric{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#121920}
+.metric .lbl{font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.metric .val{font-size:17px;font-weight:700;margin-top:2px}
+.sig-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.sig-card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:#121920;border-left:4px solid var(--accent)}
+.sig-card.LONG{border-left-color:#22c55e}.sig-card.SHORT{border-left-color:#ef4444}
 .muted{color:var(--muted)}.small{font-size:11px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .cards{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}@media(max-width:900px){.cards{grid-template-columns:repeat(3,1fr)}}
 .card{border:1px solid var(--line);border-radius:8px;padding:8px;border-top:3px solid var(--c,#4b5563)}
@@ -30,11 +45,37 @@ table{border-collapse:collapse;width:100%}td,th{padding:4px 6px;border-bottom:1p
 svg text{fill:var(--muted);font-size:10px}.err{color:#f87171}.big{font-size:20px;font-weight:700}
 ul.reasons{margin:6px 0 0;padding-left:18px}ul.reasons li.alert{color:#f87171}ul.reasons li.warn{color:#fbbf24}
 .qc-label{border:1px dashed #475569;border-radius:6px;padding:4px 8px;font-size:11px;color:#94a3b8}
+.pos{color:#4ade80}.neg{color:#f87171}
+.hl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.chips{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.cal .hd,.cal .cell{text-align:center}
+.cal .hd{color:var(--muted);font-size:11px;padding:4px 0}
+.cal .cell{min-height:36px;border:1px solid var(--line);border-radius:6px;padding:8px 4px}
+.cal .cell.pos{background:#0b2e1f}.cal .cell.neg{background:#3b0b0b}
+.cal .cell.blank{border-color:transparent;background:transparent}
+.cal .cell.weekend{color:var(--muted)}
+.cal button.cell{width:100%;cursor:pointer;background:#1d2630}
+.cal button.cell.pos{background:#0b2e1f}.cal button.cell.neg{background:#3b0b0b}
+.cal button.cell.none{background:transparent}
+.cal button.cell.detail{box-shadow:inset 0 -2px 0 var(--accent)}
+button.linkish{background:none;border:0;padding:0;color:var(--accent);cursor:pointer;font:inherit}
+.year-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+@media(max-width:900px){.hl,.chips{grid-template-columns:1fr 1fr}.year-grid{grid-template-columns:repeat(3,1fr)}}
 </style>
 </head>
 <body>
+<aside class="sidebar">
+  <div class="brand">F&amp;O Scanner</div>
+  <nav aria-label="Sections">
+    <a href="#chain" data-view="chain" aria-current="page">Chain</a>
+    <a href="#gex" data-view="gex">GEX &amp; Orderflow</a>
+    <a href="#personal" data-view="personal">Personal Statistics</a>
+  </nav>
+</aside>
+<div class="shell">
+<div id="view-chain" data-view-panel="chain">
 <header>
-  <h1>F&amp;O Scanner</h1>
   <span id="mode" class="pill">…</span>
   <label>Underlying <select id="underlying"></select></label>
   <label>Expiry <select id="expiry"></select></label>
@@ -100,6 +141,72 @@ ul.reasons{margin:6px 0 0;padding-left:18px}ul.reasons li.alert{color:#f87171}ul
     </div>
   </section>
 </main>
+</div>
+<div id="view-gex" data-view-panel="gex" hidden>
+<header>
+  <span class="pill">GEX &amp; Orderflow</span>
+  <label>Underlying <select id="gex-underlying"></select></label>
+  <label>Expiry <select id="gex-expiry"></select></label>
+  <label>ATM ± <input id="gex-band" type="number" min="5" max="40" value="15" style="width:56px"></label>
+  <button id="gex-refresh" type="button">Refresh</button>
+  <span id="gex-status" class="muted small"></span>
+</header>
+<main>
+  <section class="panel c12">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <h2>GEX Regime &amp; Orderflow Strip</h2>
+      <div class="row">
+        <span id="gex-regime-badge" class="pill">—</span>
+        <span id="of-online-badge" class="pill">Collector offline</span>
+      </div>
+    </div>
+    <div class="strip" id="gex-strip"></div>
+    <div class="strip" id="gex-scorecard" style="margin-top:8px"></div>
+  </section>
+
+  <section class="panel c12">
+    <div class="row" style="justify-content:space-between">
+      <h2>Active Trade Indications (Verified GEX + Orderflow Edges)</h2>
+      <span id="sig-count" class="muted small"></span>
+    </div>
+    <div id="gex-signals" class="sig-grid"></div>
+  </section>
+
+  <section class="panel c7">
+    <div class="row" style="justify-content:space-between">
+      <h2>Strike-by-Strike Dealer GEX (₹ Cr / 1% move) &amp; Walls</h2>
+      <div class="legend">
+        <span><i style="background:#22c55e"></i>Call GEX (+)</span>
+        <span><i style="background:#ef4444"></i>Put GEX (−)</span>
+        <span><i style="background:#4aa3ff"></i>Spot</span>
+        <span><i style="background:#f59e0b"></i>Zero-Gamma Flip</span>
+      </div>
+    </div>
+    <div id="gex-chart"></div>
+  </section>
+
+  <section class="panel c5">
+    <h2>Live Orderflow Tape &amp; 20-Depth Microstructure</h2>
+    <div id="of-depth-walls" style="margin-bottom:10px"></div>
+    <h2 style="margin-top:10px">Recent Microstructure Events</h2>
+    <div id="of-events" style="margin-bottom:10px"></div>
+    <h2 style="margin-top:10px">Recent 1m Footprint Bars</h2>
+    <div id="of-bars"></div>
+  </section>
+</main>
+</div>
+<div id="view-personal" data-view-panel="personal" hidden>
+<header>
+  <span class="pill">Local Excel</span>
+  <span id="personal-path" class="muted small"></span>
+  <button id="personal-refresh" type="button">Refresh</button>
+  <span id="personal-status" class="muted small"></span>
+</header>
+<main>
+  <section class="panel c12" id="personal-root"></section>
+</main>
+</div>
+</div>
 <script>
 "use strict";
 const STATES=[["long_buildup","Long buildup","var(--lb)"],["short_buildup","Short buildup","var(--sb)"],["short_covering","Short covering","var(--sc)"],["long_unwinding","Long unwinding","var(--lu)"],["no_significant_change","No sig. change","var(--nc)"],["undefined_baseline","Undefined baseline","var(--ub)"]];
@@ -210,6 +317,143 @@ function renderQC(q){
     {name:"Rolling median",color:"#94a3b8",dash:"4 3",width:1,points:ser.map(r=>[tms(r.received_at),r.rolling_median])}],{labels:lbls(ser),height:180});
 }
 
+function renderGexOrderflow(d){
+  const g=d.gex,of=d.orderflow||{online:false,bars:[],events:[],latest_depth:null,status:null};
+  const latestBar=(of.bars&&of.bars[0])||null;
+  const stJson=of.status||{};
+  const futLtp=latestBar?latestBar.close:stJson.last_ltp;
+  const cvd=latestBar?latestBar.session_cvd:stJson.session_cvd;
+  const poc=latestBar?latestBar.poc:stJson.poc;
+  const vah=latestBar?latestBar.vah:stJson.vah;
+  const val=latestBar?latestBar.val:stJson.val;
+  const buildup=latestBar?latestBar.buildup_regime:stJson.buildup_regime;
+  const buildupStrong=latestBar?latestBar.buildup_is_strong:stJson.buildup_is_strong;
+
+  $("of-online-badge").textContent=of.online?"Orderflow ONLINE":"Orderflow OFFLINE";
+  $("of-online-badge").className="pill "+(of.online?"ok":"warn");
+  const scEl=$("gex-scorecard");
+  if(scEl){
+    const sc=d.scorecard||{};
+    const pf=sc.profit_factor==null?"-":sc.profit_factor;
+    scEl.innerHTML=[["Signal Scorecard","Signals "+(sc.total_signals||0)],
+      ["Graded / Pending",(sc.graded||0)+" / "+(sc.pending||0)],
+      ["Win Rate",(sc.win_rate_pct||0)+"%"],
+      ["W / L / Flat / EOD",(sc.wins||0)+" / "+(sc.losses||0)+" / "+(sc.flat||0)+" / "+(sc.expired_eod||0)],
+      ["Profit Factor (30m)",pf],
+      ["Avg 30m (pts)",sc.avg_ret_30m||0]
+    ].map(([l,v])=>`<div class="metric"><div class="lbl">${esc(l)}</div><div class="val">${esc(v)}</div></div>`).join("");
+  }
+
+  if(g){
+    const above=g.gex_regime==="ABOVE_FLIP";
+    $("gex-regime-badge").textContent=above?"ABOVE FLIP · Fade / Pin":"BELOW FLIP · Momentum";
+    $("gex-regime-badge").className="pill "+(above?"ok":"alert");
+    $("gex-strip").innerHTML=[
+      ["Spot / Fut LTP",`${fmt(g.spot)} / ${fmt(futLtp)}`],
+      ["Net GEX (₹ Cr)",sgn(g.net_gex_cr,1)],
+      ["Zero-Gamma Flip",`${fmt(g.zero_gamma_flip,1)} (${sgn(g.distance_to_flip_pts,0)} pts)`],
+      ["Gamma Walls (P / C)",`${fmt(g.put_gamma_wall,0)} / ${fmt(g.call_gamma_wall,0)}`],
+      ["OI Walls (P / C)",`${fmt(g.put_oi_wall,0)} / ${fmt(g.call_oi_wall,0)}`],
+      ["CVD · POC · 15m",`${sgn(cvd,0)} · ${fmt(poc,0)} · ${buildup?(buildupStrong?"★ ":"")+buildup.replace(/_/g," "):"—"}`]
+    ].map(([l,v])=>`<div class="metric"><div class="lbl">${esc(l)}</div><div class="val">${esc(v)}</div></div>`).join("")+
+      `<div class="muted small" style="grid-column:1/-1">Value Area: VAL ${fmt(val,0)} – POC ${fmt(poc,0)} – VAH ${fmt(vah,0)} · Max Pain: ${fmt(g.max_pain_strike,0)}</div>`;
+    renderGexChart(g);
+  }else{
+    $("gex-regime-badge").textContent="No GEX snapshot";$("gex-regime-badge").className="pill";
+    $("gex-strip").innerHTML='<div class="muted">No chain snapshot available for this expiry.</div>';
+    $("gex-chart").innerHTML='<div class="muted">No strike GEX data.</div>';
+  }
+
+  const sigs=d.signals||[];
+  $("sig-count").textContent=sigs.length?`${sigs.length} active / recent indication${sigs.length===1?"":"s"}`:"No verified setups triggered";
+  $("gex-signals").innerHTML=sigs.length?sigs.map(s=>`
+    <div class="sig-card ${esc(s.direction)}">
+      <div class="row" style="justify-content:space-between">
+        <div><span class="pill ${s.direction==="LONG"?"long":"short"}">${esc(s.direction)}</span> <span class="pill ${s.tier==="A"?"ok":"warn"}">Tier ${esc(s.tier)}</span> <b>${esc(s.setup_type.replace(/_/g," "))}</b></div>
+        <span class="muted small">${hhmm(s.signal_ts)} IST</span>
+      </div>
+      <div class="kv small" style="margin-top:6px">
+        <span class="muted">Entry / Stop / Target</span><b>${fmt(s.entry_ref)} / ${fmt(s.invalidation_level)} / ${fmt(s.target_level)}</b>
+        <span class="muted">GEX Regime</span><b>${esc(s.gex_regime)} (Net ${sgn(s.net_gex_cr,1)} Cr)</b>
+      </div>
+      <ul class="reasons small">${(s.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join("")}</ul>
+    </div>`).join(""):'<div class="muted small">Waiting for verified GEX Wall + Orderflow Absorption / Strong 15m Negative-GEX Buildup / Wall-Pull Trap alignment. Noise signals (unfiltered buildup, standalone flip crosses, ΔPCR) are suppressed.</div>';
+
+  const depth=of.latest_depth;
+  if(depth&&depth.walls&&depth.walls.length){
+    $("of-depth-walls").innerHTML='<table><tr><th>Side</th><th>Price</th><th>Qty</th><th>Ratio</th></tr>'+
+      depth.walls.slice(0,6).map(w=>`<tr><td>${esc(w.side)}</td><td>${fmt(w.price)}</td><td>${fmt(w.qty,0)}</td><td>${fmt(w.ratio,1)}×</td></tr>`).join("")+'</table>';
+  }else{
+    $("of-depth-walls").innerHTML='<div class="muted small">No active 20-depth liquidity walls recorded yet.</div>';
+  }
+
+  const evs=of.events||[];
+  $("of-events").innerHTML=evs.length?'<table><tr><th>Time</th><th>Event</th><th>Side</th><th>Price</th><th>Qty</th></tr>'+
+    evs.slice(0,10).map(e=>`<tr><td>${hhmm(e.event_ts)}</td><td>${esc(e.event_type)}</td><td>${esc(e.side)}</td><td>${fmt(e.price)}</td><td>${fmt(e.qty,0)}</td></tr>`).join("")+'</table>':
+    '<div class="muted small">No microstructure events yet.</div>';
+
+  const bars=of.bars||[];
+  $("of-bars").innerHTML=bars.length?'<table><tr><th>Time</th><th>Close</th><th>Vol</th><th>Δ</th><th>CVD</th><th>15m</th></tr>'+
+    bars.slice(0,10).map(b=>`<tr><td>${hhmm(b.bar_ts)}</td><td>${fmt(b.close)}</td><td>${fmt(b.volume,0)}</td><td style="color:${b.bar_delta>=0?"#4ade80":"#f87171"}">${sgn(b.bar_delta,0)}</td><td>${sgn(b.session_cvd,0)}</td><td>${esc(b.buildup_regime||"—")}</td></tr>`).join("")+'</table>':
+    '<div class="muted small">Start scripts/run_orderflow.py to stream live NIFTY Futures bars.</div>';
+}
+
+function renderGexChart(g){
+  const el=$("gex-chart");const rows=g.strikes||[];
+  if(!rows.length){el.innerHTML='<div class="muted">No strike GEX rows</div>';return;}
+  const sorted=rows.slice().sort((a,b)=>b.strike-a.strike);
+  const maxAbs=Math.max(1,...sorted.map(r=>Math.max(Math.abs(r.call_gex_cr||0),Math.abs(r.put_gex_cr||0))));
+  const W=el.clientWidth||680,rh=18,H=sorted.length*rh+24,mid=W/2,half=Math.max(50,mid-90);
+  const svg=document.createElementNS(NS,"svg");svg.setAttribute("width",W);svg.setAttribute("height",H);
+  const add=(tag,attrs,text)=>{const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(text!=null)e.textContent=text;svg.appendChild(e);return e;};
+  add("text",{x:mid-46,y:12,"text-anchor":"end"},"Put GEX (− Cr)");
+  add("text",{x:mid+46,y:12},"Call GEX (+ Cr)");
+  sorted.forEach((r,i)=>{
+    const y=20+i*rh;
+    const isSpot=Math.abs(r.strike-g.spot)<=25;
+    const isFlip=g.zero_gamma_flip!=null&&Math.abs(r.strike-g.zero_gamma_flip)<=25;
+    if(isSpot)add("rect",{x:0,y:y-1,width:W,height:rh,fill:"#1e2d3d"});
+    else if(isFlip)add("rect",{x:0,y:y-1,width:W,height:rh,fill:"#2b2412"});
+    let tag="";
+    if(r.strike===g.call_gamma_wall)tag+=" CGW";
+    if(r.strike===g.put_gamma_wall)tag+=" PGW";
+    if(r.strike===g.call_oi_wall)tag+=" COW";
+    if(r.strike===g.put_oi_wall)tag+=" POW";
+    add("text",{x:mid,y:y+12,"text-anchor":"middle",style:isSpot?"fill:#4aa3ff;font-weight:700":isFlip?"fill:#fbbf24;font-weight:700":""},fmt(r.strike,0));
+    const pLen=Math.abs(r.put_gex_cr||0)/maxAbs*half;
+    const cLen=Math.abs(r.call_gex_cr||0)/maxAbs*half;
+    if(pLen>0.5)add("rect",{x:mid-36-pLen,y:y+3,width:pLen,height:rh-6,rx:2,fill:"#ef4444",opacity:.85});
+    if(cLen>0.5)add("rect",{x:mid+36,y:y+3,width:cLen,height:rh-6,rx:2,fill:"#22c55e",opacity:.85});
+    add("text",{x:mid-40-pLen,y:y+12,"text-anchor":"end"},fmt(r.put_gex_cr,0));
+    add("text",{x:mid+40+cLen,y:y+12},fmt(r.call_gex_cr,0)+(tag?` [${tag.trim()}]`:"" ));
+  });
+  el.innerHTML="";el.appendChild(svg);
+}
+
+
+function syncGexSelectors(){
+  if(!st.meta)return;
+  const us=st.meta.underlyings;
+  $("gex-underlying").innerHTML=us.map(u=>`<option>${esc(u.underlying)}</option>`).join("");
+  if(st.underlying)$("gex-underlying").value=st.underlying;
+  const u=us.find(x=>x.underlying===st.underlying);const ex=u?u.expiries:[];
+  $("gex-expiry").innerHTML=ex.map(e=>`<option value="${e.expiry}">${e.expiry}${e.expired?" (expired · ":" ("}${e.snapshots})</option>`).join("");
+  if(st.expiry)$("gex-expiry").value=st.expiry;
+}
+async function refreshGex(){
+  if(!st.underlying){syncGexSelectors();}
+  if(!st.underlying||!st.expiry)return;
+  syncGexSelectors();
+  $("gex-status").textContent="Loading…";
+  try{
+    const g=await api("/api/gex-orderflow",{underlying:st.underlying,expiry:st.expiry,band:$("gex-band").value});
+    renderGexOrderflow(g);
+    $("gex-status").textContent=`Updated ${new Date().toLocaleTimeString()} · ${esc(g.underlying)} ${esc(g.expiry||"")}${g.expired?" (EXPIRED expiry)":""}`;
+  }catch(e){$("gex-status").innerHTML=`<span class="err">Error: ${esc(e.message)}</span>`;}
+}
+$("gex-underlying").onchange=e=>{st.underlying=e.target.value;fillExpiries();refreshGex();};
+$("gex-expiry").onchange=e=>{st.expiry=e.target.value;refreshGex();};
+$("gex-band").onchange=refreshGex;$("gex-refresh").onclick=refreshGex;
 async function loadMeta(){
   st.meta=await api("/api/meta");
   $("mode").textContent=st.meta.mode==="demo"?"DEMO DATA":"POSTGRES · READ-ONLY";$("mode").className="pill "+(st.meta.mode==="demo"?"demo":"pg");
@@ -221,7 +465,10 @@ async function loadMeta(){
 }
 function fillExpiries(){
   const u=st.meta.underlyings.find(x=>x.underlying===st.underlying);const ex=u?u.expiries:[];
-  $("expiry").innerHTML=ex.map(e=>`<option value="${e.expiry}">${e.expiry} (${e.snapshots})</option>`).join("");st.expiry=ex.length?ex[0].expiry:null;
+  $("expiry").innerHTML=ex.map(e=>`<option value="${e.expiry}">${e.expiry}${e.expired?" (expired · ":" ("}${e.snapshots})</option>`).join("");
+  const active=ex.find(e=>!e.expired)||ex[0];
+  st.expiry=active?active.expiry:null;
+  if(st.expiry)$("expiry").value=st.expiry;
 }
 async function refresh(){
   if(!st.underlying||!st.expiry)return;
@@ -234,12 +481,160 @@ async function refresh(){
     const age=b.latest_age_seconds;$("status").textContent=`Updated ${new Date().toLocaleTimeString()} · latest snapshot ${hhmm(w.latest_at)} IST`+(age!=null&&st.meta.mode!=="demo"?` (${fmt(age/60,1)} min old)`:"");
   }catch(e){$("status").innerHTML=`<span class="err">Error: ${esc(e.message)}</span>`;}
 }
-function schedule(){clearInterval(st.timer);if($("auto").checked)st.timer=setInterval(refresh,15000);}
+function schedule(){clearInterval(st.timer);if($("auto").checked)st.timer=setInterval(()=>{if(location.hash==="#gex")refreshGex();else if(location.hash!=="#personal")refresh();},15000);}
 $("underlying").onchange=e=>{st.underlying=e.target.value;fillExpiries();refresh();};
 $("expiry").onchange=e=>{st.expiry=e.target.value;refresh();};
 $("band").onchange=refresh;$("refresh").onclick=refresh;$("auto").onchange=schedule;
-let rt;window.addEventListener("resize",()=>{clearTimeout(rt);rt=setTimeout(refresh,250);});
-loadMeta().then(ok=>{if(ok)refresh();schedule();}).catch(e=>{$("status").innerHTML=`<span class="err">Error: ${esc(e.message)}</span>`;});
+let rt;window.addEventListener("resize",()=>{clearTimeout(rt);rt=setTimeout(()=>{if(location.hash==="#gex")refreshGex();else if(location.hash!=="#personal")refresh();},250);});
+function showView(){
+  const view=location.hash==="#personal"?"personal":location.hash==="#gex"?"gex":"chain";
+  document.querySelectorAll("[data-view-panel]").forEach(el=>{el.hidden=el.dataset.viewPanel!==view;});
+  document.querySelectorAll(".sidebar a").forEach(a=>{
+    if(a.dataset.view===view)a.setAttribute("aria-current","page");
+    else a.removeAttribute("aria-current");
+  });
+  if(view==="personal")loadPersonal();
+  if(view==="gex"&&st.underlying)refreshGex();
+  if(view==="chain"&&st.underlying)refresh();
+}
+const personal={view:"monthly",cursor:null};
+const inr=v=>{if(v==null||Number.isNaN(Number(v)))return "—";const n=Number(v);const abs=Math.abs(n).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});return (n<0?"−":"")+"₹ "+abs;};
+const tone=v=>v>0?"pos":v<0?"neg":"";
+function shiftAnchor(iso,view,delta){
+  const [y,m,d]=iso.split("-").map(Number);const dt=new Date(Date.UTC(y,m-1,d));
+  if(view==="weekly")dt.setUTCDate(dt.getUTCDate()+7*delta);
+  else if(view==="yearly")dt.setUTCFullYear(dt.getUTCFullYear()+delta);
+  else dt.setUTCMonth(dt.getUTCMonth()+delta);
+  return dt.toISOString().slice(0,10);
+}
+function renderPersonal(d){
+  $("personal-path").textContent=d.path?`Read from ${d.path} on this computer. Not stored in the database.`:"Not stored in the database.";
+  if(d.missing){$("personal-root").innerHTML=`<h2>Personal Statistics</h2><p class="muted">${esc(d.message||"No Excel file yet.")}</p>`;return;}
+  const h=d.highlights||{},c=d.counts||{},s=d.summary||{};
+  const views=["weekly","monthly","yearly"].map(v=>`<button type="button" data-act="${v}" class="${v===d.view?"on":""}">${v[0].toUpperCase()+v.slice(1)}</button>`).join("");
+  const best=(item,title)=>`<div class="card"><div class="lbl">${title}</div><div class="n ${tone(item&&item.overall_pnl)}">${item?inr(item.overall_pnl):"—"}</div><div class="small muted">${item?esc(item.label):""}</div></div>`;
+  let grid="";
+  if(d.view==="yearly"){
+    grid=`<div class="year-grid">${(d.calendar||[]).map(cell=>`<div class="card ${cell.tone}"><div class="lbl">${esc(cell.label)}</div><div class="${tone(cell.net_pnl)}">${cell.net_pnl==null?"—":inr(cell.net_pnl)}</div></div>`).join("")}</div>`;
+  }else{
+    const heads=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(n=>`<div class="hd">${n}</div>`).join("");
+    const cells=(d.calendar||[]).map(cell=>cell.blank?`<div class="cell blank"></div>`:`<button type="button" class="cell ${cell.tone}${cell.weekend?" weekend":""}${cell.detail?" detail":""}" data-act="day" data-date="${cell.date}">${cell.day}</button>`).join("");
+    grid=`<div class="cal">${heads}${cells}</div>`;
+  }
+  const tableHead=d.view==="yearly"
+    ?"<tr><th>Month</th><th>No. of Trades</th><th>Overall P&amp;L</th><th>Net P&amp;L</th><th>Charges</th></tr>"
+    :"<tr><th>Date</th><th>No. of Trades</th><th>Overall P&amp;L</th><th>Net P&amp;L</th><th>Charges</th></tr>";
+  const tableRows=(d.entries||[]).map(r=>{
+    const when=d.view==="yearly"?esc(r.label):`<button type="button" class="linkish" data-act="day" data-date="${r.date}">${esc(r.label)}</button>`;
+    return `<tr><td>${when}</td><td>${r.trade_count}</td><td class="${tone(r.overall_pnl)}">${inr(r.overall_pnl)}</td><td class="${tone(r.net_pnl)}">${inr(r.net_pnl)}</td><td>${inr(r.charges)}</td></tr>`;
+  }).join("")||`<tr><td colspan="5" class="muted">No rows in this period.</td></tr>`;
+  const chips=(items)=>items.map(([l,n])=>`<div class="card"><div class="n">${n??"—"}</div><div class="lbl">${l}</div></div>`).join("");
+  const moneyChips=(items)=>items.map(([l,n])=>`<div class="card"><div class="lbl">${l}</div><div class="${String(l).includes("P&L")?tone(n):""}">${l==="Total Trades"?(n??"—"):inr(n)}</div></div>`).join("");
+  $("personal-root").innerHTML=`
+    <div class="row" style="justify-content:space-between"><div><div class="muted small">Trader's Diary for</div><div class="big">${esc(d.trader_name||"Trader")}</div></div><div class="seg">${views}</div></div>
+    <div class="hl" style="margin-top:12px">
+      <div class="card" style="--c:#4ade80"><div class="lbl">Net Realised P&amp;L</div><div class="n ${tone(h.net_pnl)}">${inr(h.net_pnl)}</div><div class="small muted">for ${esc(d.period_label||"")}</div></div>
+      ${best(h.best_in_period,"Most Profitable (in this period)")}
+      ${best(h.best_all_time,"Most Profitable (of all time)")}
+    </div>
+    <div class="chips" style="margin-top:12px">
+      ${chips([["Trading Days",c.trading_days],["Traded On",c.traded_on],["In-Profit Days",c.in_profit_days],["Winning Streak",c.winning_streak],["Current Streak",c.current_streak]])}
+    </div>
+    <div class="row" style="margin-top:14px"><button type="button" data-act="prev">←</button><b>${esc(d.period_label||"")}</b><button type="button" data-act="next">→</button></div>
+    <div style="margin-top:8px">${grid}</div>
+    <p class="small" style="margin:10px 0">Total number of days you are profitable for: <b>${c.in_profit_days??0}/${c.traded_on??0}</b> traded days</p>
+    <h2>Summary for ${esc(d.period_label||"")}</h2>
+    <div class="chips">
+      ${moneyChips([["Overall P&L",s.overall_pnl],["Net P&L",s.net_pnl],["Total Trades",s.total_trades],["Charges",s.charges],["Brokerage",s.brokerage]])}
+    </div>
+    <p class="muted small">Charges include GST, securities transaction tax, SEBI fees, exchange transaction charges, stamp duty, and other statutory charges. Brokerage is overall P&amp;L minus net P&amp;L minus charges, unless the brokerage column in the Excel file is filled in.</p>
+    <h2 style="margin-top:12px">${d.view==="yearly"?"Months":"Trades"} for ${esc(d.period_label||"")}</h2>
+    <table>${tableHead}${tableRows}</table>`;
+}
+function recapChart(el, points){
+  if(!points.length){el.innerHTML='<div class="muted small" style="padding:28px 0;text-align:center">No trades recorded for this date.</div>';return;}
+  const W=el.clientWidth||720,H=300,pad={l:12,r:16,t:14,b:28};
+  const xs=points.map(p=>Date.parse(p.iso)), ys=points.map(p=>p.cumulative_pnl);
+  let x0=Math.min(...xs), x1=Math.max(...xs); if(x0===x1){x0-=60000;x1+=60000;}
+  let y0=Math.min(...ys), y1=Math.max(...ys); if(y0===y1){y0-=1;y1+=1;} const ypad=(y1-y0)*0.08; y0-=ypad; y1+=ypad;
+  const X=x=>pad.l+(x-x0)/(x1-x0)*(W-pad.l-pad.r), Y=y=>H-pad.b-(y-y0)/(y1-y0)*(H-pad.t-pad.b);
+  const svg=document.createElementNS(NS,"svg"); svg.setAttribute("width","100%"); svg.setAttribute("height",H); svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  const add=(tag,attrs,text)=>{const e=document.createElementNS(NS,tag); for(const k in attrs)e.setAttribute(k,attrs[k]); if(text!=null)e.textContent=text; svg.appendChild(e); return e;};
+  const defs=document.createElementNS(NS,"defs");
+  const grad=document.createElementNS(NS,"linearGradient");
+  grad.setAttribute("id","recap-fade"); grad.setAttribute("x1","0"); grad.setAttribute("y1","0"); grad.setAttribute("x2","0"); grad.setAttribute("y2","1");
+  [["0","0.22"],["1","0.02"]].forEach(([offset,opacity])=>{const stop=document.createElementNS(NS,"stop"); stop.setAttribute("offset",offset); stop.setAttribute("stop-color","#e7c99a"); stop.setAttribute("stop-opacity",opacity); grad.appendChild(stop);});
+  defs.appendChild(grad); svg.appendChild(defs);
+  for(let i=0;i<=4;i++){const y=pad.t+(H-pad.t-pad.b)*i/4; add("line",{x1:pad.l,x2:W-pad.r,y1:y,y2:y,stroke:"#2a3642"});}
+  const base=H-pad.b;
+  const coords=points.map(p=>[X(Date.parse(p.iso)),Y(p.cumulative_pnl)]);
+  const area=coords.map((c,i)=>(i?"L":"M")+c[0].toFixed(1)+" "+c[1].toFixed(1)).join(" ")+` L${coords[coords.length-1][0].toFixed(1)} ${base} L${coords[0][0].toFixed(1)} ${base} Z`;
+  add("path",{d:area,fill:"url(#recap-fade)"});
+  coords.forEach((c,i)=>{
+    if(!i)return;
+    const a=coords[i-1], up=points[i].cumulative_pnl>=0;
+    add("line",{x1:a[0],y1:a[1],x2:c[0],y2:c[1],stroke:up?"#4ade80":"#f0a8a0","stroke-width":2.6,"stroke-linecap":"round","stroke-linejoin":"round"});
+  });
+  const span=Math.max(...xs)-Math.min(...xs);
+  const wide=span>2.5*60*60*1000;
+  points.forEach((p,i)=>{
+    const minute=Number(String(p.time).slice(3,5));
+    const show=i===0||i===points.length-1||(wide?minute===0:minute%20===0);
+    if(!show)return;
+    add("text",{x:X(Date.parse(p.iso)),y:H-8,"text-anchor":"middle"},wide?p.time:p.label.replace(" AM","").replace(" PM",""));
+  });
+  el.innerHTML=""; el.appendChild(svg);
+}
+function renderRecap(d){
+  const pct=d.win_rate_pct==null?"—":Number(d.win_rate_pct).toLocaleString("en-IN",{maximumFractionDigits:2})+"%";
+  const row=(name,item)=>`<tr><td>${name}</td><td>${item?esc(item.label):"—"}</td><td class="${item?tone(item.pnl):""}">${item?inr(item.pnl):"—"}</td></tr>`;
+  $("personal-root").innerHTML=`
+    <div class="row" style="justify-content:space-between"><button type="button" data-act="back">← Diary</button><h2 style="margin:0">Trade recap · ${esc(d.label||"")}</h2></div>
+    ${d.message?`<p class="muted">${esc(d.message)}</p>`:""}
+    <div class="hl" style="margin-top:12px">
+      <div class="card"><div class="lbl">Today's P&amp;L</div><div class="n ${tone(d.day_pnl)}">${inr(d.day_pnl)}</div></div>
+      <div class="card"><div class="lbl">Win rate</div><div class="n">${pct}</div></div>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-top:14px"><div><h2 style="margin:0">P&amp;L trend ${esc(d.label||"")}</h2><div class="small" style="margin-top:4px">Max <b class="${tone(d.max_pnl)}">${inr(d.max_pnl)}</b></div></div><div class="small">Min <b class="${tone(d.min_pnl)}">${inr(d.min_pnl)}</b></div></div>
+    <div id="recap-chart"></div>
+    <h2 style="margin-top:8px">Performance</h2>
+    <table><tr><th>Performance</th><th>Time</th><th>P&amp;L</th></tr>${row("Best",d.best)}${row("Least",d.least)}</table>
+    <p class="muted small">Read from the day_stats and intraday sheets in the local Excel file. Not stored in the database.</p>`;
+  const points=(d.points||[]).map(p=>({...p, iso:`${d.date}T${p.time}:00`}));
+  recapChart($("recap-chart"), points);
+  window.scrollTo(0,0);
+}
+async function loadRecap(date){
+  $("personal-status").textContent="Loading…";
+  try{
+    const d=await api("/api/personal/day",{date});
+    renderRecap(d);
+    $("personal-status").textContent=`Updated ${new Date().toLocaleTimeString()}`;
+  }catch(e){$("personal-status").innerHTML=`<span class="err">${esc(e.message)}</span>`;}
+}
+async function loadPersonal(){
+  $("personal-status").textContent="Loading…";
+  try{
+    const d=await api("/api/personal",{view:personal.view,anchor:personal.cursor});
+    if(d.cursor)personal.cursor=d.cursor;
+    personal.last=d;
+    renderPersonal(d);
+    $("personal-status").textContent=d.missing?"":`Updated ${new Date().toLocaleTimeString()}`;
+  }catch(e){$("personal-status").innerHTML=`<span class="err">${esc(e.message)}</span>`;}
+}
+$("personal-root").addEventListener("click",e=>{
+  const t=e.target.closest("[data-act]");if(!t)return;
+  const act=t.dataset.act;
+  if(act==="day"){loadRecap(t.dataset.date);return;}
+  if(act==="back"){if(personal.last)renderPersonal(personal.last);else loadPersonal();window.scrollTo(0,0);return;}
+  if(act==="weekly"||act==="monthly"||act==="yearly")personal.view=act;
+  else if((act==="prev"||act==="next")&&personal.cursor)personal.cursor=shiftAnchor(personal.cursor,personal.view,act==="next"?1:-1);
+  loadPersonal();
+});
+$("personal-refresh").onclick=loadPersonal;
+window.addEventListener("hashchange",showView);
+showView();
+loadMeta().then(ok=>{if(ok){refresh();if(location.hash==="#gex")refreshGex();}schedule();}).catch(e=>{$("status").innerHTML=`<span class="err">Error: ${esc(e.message)}</span>`;});
 </script>
 </body>
 </html>

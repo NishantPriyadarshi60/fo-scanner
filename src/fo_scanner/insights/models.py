@@ -40,6 +40,7 @@ class LegRow:
     ask: float | None
     oi: float | None
     iv: float | None
+    gamma: float | None = None
 
 
 @dataclass(frozen=True)

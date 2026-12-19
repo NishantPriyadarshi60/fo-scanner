@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, time
+from pathlib import Path
 from typing import Any
 
 from fo_scanner.analytics.basis_qc import BasisPoint, evaluate_basis_qc
@@ -21,7 +23,12 @@ from fo_scanner.analytics.windowing import (
     resolve_window,
 )
 from fo_scanner.insights.models import ChainSource, SnapshotRow
+from fo_scanner.insights.postgres_source import order_targets_active_first
 from fo_scanner.market_calendar import IST, as_ist, now_ist
+from fo_scanner.orderflow.gex_engine import compute_gex_profile
+from fo_scanner.orderflow.models import OrderflowBar1m, OrderflowEvent
+from fo_scanner.orderflow.signal_engine import SignalEngine
+from fo_scanner.orderflow.storage import DEFAULT_STATUS_PATH
 
 MAX_SERIES_POINTS = 600
 
@@ -44,17 +51,33 @@ def _downsample(rows: list[SnapshotRow], limit: int = MAX_SERIES_POINTS) -> list
     return picked
 
 
+def _read_status_file(path: Path) -> dict[str, Any] | None:
+    try:
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return None
+
+
 class InsightsService:
-    def __init__(self, source: ChainSource):
+    def __init__(self, source: ChainSource, *, orderflow_status_path: Path | None = None):
         self.source = source
+        self._orderflow_status_path = orderflow_status_path or DEFAULT_STATUS_PATH
 
     # ---- helpers -------------------------------------------------------
     def meta(self) -> dict[str, Any]:
-        targets = self.source.targets()
+        today = now_ist().date()
+        targets = order_targets_active_first(self.source.targets(), today=today)
         grouped: dict[str, list[dict]] = {}
         for t in targets:
             grouped.setdefault(t.underlying, []).append(
-                {"expiry": t.expiry.isoformat(), "last_at": _iso(t.last_at), "snapshots": t.snapshots}
+                {
+                    "expiry": t.expiry.isoformat(),
+                    "expired": t.expiry < today,
+                    "last_at": _iso(t.last_at),
+                    "snapshots": t.snapshots,
+                }
             )
         return {
             "mode": self.source.mode,
@@ -233,4 +256,132 @@ class InsightsService:
             "oi": self.oi_structure(underlying, expiry, window, _ctx=ctx),
             "straddle": self.straddle(underlying, expiry, window, _ctx=ctx),
             "basis_qc": self.basis_qc(underlying, expiry, window, _ctx=ctx),
+        }
+
+    # ---- 5. unified GEX + Orderflow -----------------------------------
+    def _signal_scorecard(self, underlying: str) -> dict[str, Any]:
+        """Scorecard of graded orderflow signals; zeros when unavailable (demo mode, no table)."""
+        from fo_scanner.orderflow.outcome_grader import empty_scorecard, summarize_signal_outcomes
+
+        if getattr(self.source, "mode", "") == "demo":
+            return empty_scorecard()
+        try:
+            from fo_scanner.orderflow.outcome_grader import load_signal_outcomes
+
+            return summarize_signal_outcomes(load_signal_outcomes(symbol_prefix=underlying))
+        except Exception:
+            return empty_scorecard()
+
+    def gex_orderflow(
+        self,
+        underlying: str | None = None,
+        expiry: str | None = None,
+        band: int | str | None = 15,
+    ) -> dict[str, Any]:
+        """Unified live Dealer GEX + NIFTY Futures Orderflow + Rule-Based Trade Indications."""
+        u = (underlying or "NIFTY").strip().upper()
+        try:
+            strike_band = int(band) if band not in (None, "") else 15
+        except (TypeError, ValueError) as exc:
+            raise InsightsError("band must be an integer") from exc
+        strike_band = max(5, min(strike_band, 40))
+
+        today = now_ist().date()
+        exp: date | None = None
+        if expiry:
+            try:
+                exp = date.fromisoformat(expiry)
+            except ValueError as exc:
+                raise InsightsError(f"expiry must be YYYY-MM-DD, got {expiry!r}") from exc
+        else:
+            targets = order_targets_active_first(self.source.targets(), today=today)
+            matching = [t for t in targets if t.underlying.upper() == u]
+            if matching:
+                exp = matching[0].expiry
+
+        gex_profile = None
+        gex_dict: dict[str, Any] | None = None
+        if exp is not None:
+            snaps = self.source.session_snapshots(u, exp)
+            if snaps:
+                latest = snaps[-1]
+                spot = latest.underlying_ltp or latest.synthetic_f or latest.atm_strike
+                if spot is not None and spot > 0:
+                    legs = self.source.legs(latest.id)
+                    gex_profile = compute_gex_profile(
+                        legs,
+                        spot=float(spot),
+                        expiry=exp,
+                        underlying=u,
+                        as_of=latest.received_at,
+                        max_pain_strike=latest.max_pain_strike,
+                    )
+                    gex_dict = gex_profile.to_dict(strike_band=strike_band)
+
+        # Read-only orderflow telemetry (graceful offline fallback if collector hasn't run yet)
+        of_fetcher = getattr(self.source, "latest_orderflow_state", None)
+        if callable(of_fetcher):
+            of_state = of_fetcher(u)
+        else:
+            of_state = {"bars": [], "events": [], "latest_depth": None, "signals": []}
+
+        status_json = _read_status_file(self._orderflow_status_path)
+        bars_raw = list(of_state.get("bars") or [])
+        events_raw = list(of_state.get("events") or [])
+        persisted_signals = list(of_state.get("signals") or [])
+        latest_depth = of_state.get("latest_depth")
+
+        # On-the-fly evaluation of latest bar + GEX profile so live indications appear immediately
+        merged_signals: list[dict[str, Any]] = []
+        seen_uids: set[str] = set()
+        if gex_profile is not None and bars_raw:
+            try:
+                latest_bar = OrderflowBar1m.from_record(bars_raw[0])
+                recent_evs = [OrderflowEvent.from_record(ev) for ev in events_raw]
+                cvd_slope = None
+                if len(bars_raw) >= 2:
+                    cvd_slope = int(bars_raw[0].get("session_cvd", 0)) - int(bars_raw[-1].get("session_cvd", 0))
+                live_sigs = SignalEngine().evaluate(
+                    gex=gex_profile,
+                    bar=latest_bar,
+                    recent_events=recent_evs,
+                    cvd_slope=cvd_slope,
+                )
+                for sig in live_sigs:
+                    rec = sig.to_record()
+                    rec["live_eval"] = True
+                    merged_signals.append(rec)
+                    seen_uids.add(sig.signal_uid)
+            except Exception:
+                pass
+
+        for sig in persisted_signals:
+            uid = str(sig.get("signal_uid") or "")
+            if uid and uid in seen_uids:
+                continue
+            merged_signals.append(sig)
+            if uid:
+                seen_uids.add(uid)
+
+        online = bool(
+            (status_json and (status_json.get("market_feed_connected") or status_json.get("depth_feed_connected")))
+            or bars_raw
+        )
+
+        return {
+            "mode": self.source.mode,
+            "underlying": u,
+            "expiry": exp.isoformat() if exp else None,
+            "expired": bool(exp < today) if exp else None,
+            "server_time": now_ist().isoformat(),
+            "scorecard": self._signal_scorecard(u),
+            "gex": gex_dict,
+            "orderflow": {
+                "online": online,
+                "status": status_json,
+                "bars": bars_raw,
+                "events": events_raw,
+                "latest_depth": latest_depth,
+            },
+            "signals": merged_signals,
         }

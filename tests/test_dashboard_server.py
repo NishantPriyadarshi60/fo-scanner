@@ -33,6 +33,17 @@ def get(url, method="GET"):
 Q = "underlying=NIFTY&expiry=2026-12-15&window=30m"
 
 
+def test_personal_endpoint_is_local_excel(base_url):
+    s, _, b = get(base_url + "/api/personal?view=monthly&anchor=2026-12-17")
+    data = json.loads(b)
+    assert s == 200
+    assert data["stored_in_database"] is False
+    assert data["source"] == "local_excel"
+    assert data["path"] == "data/personal/trader_diary.xlsx"
+    s, _, b = get(base_url + "/api/personal?view=signals")
+    assert s == 400
+
+
 def test_index(base_url):
     status, headers, body = get(base_url + "/")
     assert status == 200 and headers["Content-Type"].startswith("text/html")
